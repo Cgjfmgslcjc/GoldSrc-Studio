@@ -38,10 +38,14 @@ GoldSrc BSP is the common map format. Xash3D is treated as a compatible runtime 
 - `renderer` — shared 3D viewport and selection/picking.
 - `android` — Android application and touch-first workspace.
 
+## Source audit
+
+The first source-level audit of Hammer/Sledge, Hammertime, MilkShape-compatible Maverick Model 3D, TrenchBroom and studiomdl is recorded in [docs/source-audit.md](docs/source-audit.md). It documents reusable format knowledge, Android porting blockers and license constraints. No desktop editor has been copied into this repository.
+
 ## Initial milestone
 
-Implement and test a robust GoldSrc BSP reader/writer, beginning with header and lump-directory validation, followed by entity-lump editing and safe serialization. Geometry editing will build on the parsed BSP representation after the round-trip foundation is reliable.
+The BSP30 header/lump parser, entity-lump editing API, safe serialization and initial synthetic tests are present. This is a file-core foundation, not yet a functional map editor. The next authoring milestone is MAP parsing/serialization plus WAD3 texture reading, followed by brush geometry and the Android viewport.
 
 ## Status
 
-Project bootstrap and technical design are in progress. No editor features should be considered implemented until code and tests are present.
+Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, MAP editor, model editor or APK is available yet. The existing C++ tests have not yet been run in a verified build environment.
