@@ -10,6 +10,10 @@ add_subdirectory(core/geometry)
 add_subdirectory(core/material)
 add_subdirectory(core/renderer)
 
+if(ANDROID)
+    add_subdirectory(android/native)
+endif()
+
 if(GOLDSRC_STUDIO_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
