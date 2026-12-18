@@ -1,8 +1,13 @@
 #include "gles_viewport.hpp"
 
+#include "goldsrc/map.hpp"
+#include "goldsrc/material.hpp"
+#include "goldsrc/renderer.hpp"
+
 #include <jni.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,11 +15,12 @@
 namespace {
 std::unique_ptr<goldsrc::android_viewport::GlesViewport> g_viewport;
 goldsrc::renderer::Camera g_camera;
+goldsrc::material::Library g_materials;
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
     Mesh mesh;
-    const Vec3 positions[] = {
+    const map::Vec3 positions[] = {
         {-48,-48,-48},{48,-48,-48},{48,48,-48},{-48,48,-48},
         {-48,-48,48},{48,-48,48},{48,48,48},{-48,48,48}
     };
@@ -36,6 +42,15 @@ goldsrc::renderer::Mesh make_demo_mesh() {
     }
     return mesh;
 }
+
+bool copy_bytes(JNIEnv* env, jbyteArray array, std::vector<std::uint8_t>& out) {
+    if (!array) return false;
+    const jsize length = env->GetArrayLength(array);
+    if (length <= 0) return false;
+    out.resize(static_cast<std::size_t>(length));
+    env->GetByteArrayRegion(array, 0, length, reinterpret_cast<jbyte*>(out.data()));
+    return !env->ExceptionCheck();
+}
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -54,6 +69,46 @@ Java_com_goldsrcstudio_MainActivity_nativeInitialize(JNIEnv* env, jobject) {
     return nullptr;
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArray map_array,
+                                                   jobjectArray wad_arrays) {
+    std::vector<std::uint8_t> map_bytes;
+    if (!copy_bytes(env, map_array, map_bytes))
+        return env->NewStringUTF("MAP file is empty or could not be read");
+
+    const std::string map_text(map_bytes.begin(), map_bytes.end());
+    goldsrc::map::Document document;
+    std::string error;
+    if (!goldsrc::map::Document::parse(map_text, document, &error))
+        return env->NewStringUTF(error.c_str());
+
+    goldsrc::material::Library materials;
+    const jsize wad_count = wad_arrays ? env->GetArrayLength(wad_arrays) : 0;
+    for (jsize i = 0; i < wad_count; ++i) {
+        auto array = static_cast<jbyteArray>(env->GetObjectArrayElement(wad_arrays, i));
+        std::vector<std::uint8_t> bytes;
+        const bool copied = copy_bytes(env, array, bytes);
+        env->DeleteLocalRef(array);
+        if (!copied) return env->NewStringUTF("A selected WAD file is empty or unreadable");
+        goldsrc::material::Error material_error;
+        if (!materials.add_wad("WAD " + std::to_string(i + 1), bytes, &material_error))
+            return env->NewStringUTF(material_error.message.c_str());
+    }
+
+    goldsrc::renderer::Mesh mesh;
+    goldsrc::renderer::Error render_error;
+    if (!goldsrc::renderer::build_map_mesh(document, materials, mesh, &render_error))
+        return env->NewStringUTF(render_error.message.c_str());
+    if (!g_viewport) return env->NewStringUTF("OpenGL viewport is not initialized");
+    if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
+
+    g_materials = std::move(materials);
+    g_camera.position = {220.0f, -220.0f, 180.0f};
+    g_camera.target = {0.0f, 0.0f, 0.0f};
+    g_camera.up = {0.0f, 0.0f, 1.0f};
+    return nullptr;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeResize(JNIEnv*, jobject, jint width, jint height) {
     if (g_viewport) g_viewport->resize(width,height);
@@ -66,15 +121,20 @@ Java_com_goldsrcstudio_MainActivity_nativeDraw(JNIEnv*, jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeRotate(JNIEnv*, jobject, jfloat dx, jfloat dy) {
-    const float radius = 190.0f;
+    const auto offset = goldsrc::renderer::Vec3{
+        g_camera.position.x - g_camera.target.x,
+        g_camera.position.y - g_camera.target.y,
+        g_camera.position.z - g_camera.target.z
+    };
+    const float radius = std::max(20.0f, std::sqrt(offset.x*offset.x + offset.y*offset.y + offset.z*offset.z));
     static float yaw = 0.65f;
     static float pitch = 0.45f;
     yaw += dx * 0.006f;
     pitch = std::max(-1.35f,std::min(1.35f,pitch + dy * 0.006f));
     const float horizontal = radius * std::cos(pitch);
-    g_camera.position = {horizontal*std::cos(yaw),horizontal*std::sin(yaw),
-                         radius*std::sin(pitch)};
-    g_camera.target = {0,0,0};
+    g_camera.position = {g_camera.target.x + horizontal*std::cos(yaw),
+                         g_camera.target.y + horizontal*std::sin(yaw),
+                         g_camera.target.z + radius*std::sin(pitch)};
     g_camera.up = {0,0,1};
 }
 
