@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -24,6 +25,10 @@ float g_orbit_yaw = 0.0f;
 float g_orbit_pitch = 0.0f;
 bool g_orbit_initialized = false;
 std::vector<float> g_wireframe;
+std::vector<float> g_selected_wireframe;
+goldsrc::renderer::Mesh g_mesh;
+std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
+std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -60,11 +65,13 @@ PointKey point_key(const goldsrc::renderer::RenderVertex& vertex) {
             static_cast<std::int64_t>(std::llround(vertex.position.z * precision))};
 }
 
-void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
-    g_wireframe.clear();
+void build_wireframe_for(const goldsrc::renderer::Mesh& mesh, std::vector<float>& output,
+                         bool filter_brush = false, std::size_t entity = 0, std::size_t brush = 0) {
+    output.clear();
     using EdgeKey = std::pair<PointKey, PointKey>;
     std::set<EdgeKey> emitted;
     for (const auto& face : mesh.faces) {
+        if (filter_brush && (face.entity_index != entity || face.brush_index != brush)) continue;
         std::map<EdgeKey, std::pair<unsigned, std::pair<PointKey, PointKey>>> edges;
         const std::uint64_t end = static_cast<std::uint64_t>(face.first_index) + face.index_count;
         if (face.index_count % 3 != 0 || end > mesh.indices.size()) continue;
@@ -88,12 +95,16 @@ void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
             if (item.second.first != 1 || !emitted.insert(item.first).second) continue;
             const auto& a = item.second.second.first;
             const auto& b = item.second.second.second;
-            g_wireframe.insert(g_wireframe.end(), {
+            output.insert(output.end(), {
                 static_cast<float>(a[0] / 1000.0), static_cast<float>(a[1] / 1000.0), static_cast<float>(a[2] / 1000.0),
                 static_cast<float>(b[0] / 1000.0), static_cast<float>(b[1] / 1000.0), static_cast<float>(b[2] / 1000.0)
             });
         }
     }
+}
+
+void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
+    build_wireframe_for(mesh, g_wireframe);
 }
 
 bool copy_bytes(JNIEnv* env, jbyteArray array, std::vector<std::uint8_t>& out) {
@@ -156,6 +167,10 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
 
     g_materials = std::move(materials);
+    g_mesh = mesh;
+    g_selected_entity = std::numeric_limits<std::size_t>::max();
+    g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
     build_wireframe(mesh);
 
     if (mesh.vertices.empty()) return env->NewStringUTF("MAP contains no renderable brush geometry");
@@ -195,6 +210,55 @@ Java_com_goldsrcstudio_MainActivity_nativeGetWireframe(JNIEnv* env, jobject) {
     jfloatArray result = env->NewFloatArray(count);
     if (result && count > 0)
         env->SetFloatArrayRegion(result, 0, count, g_wireframe.data());
+    return result;
+}
+
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jint view,
+                                                             jfloat world_h, jfloat world_v) {
+    if (g_mesh.vertices.empty() || view < 0 || view > 2 ||
+        !std::isfinite(world_h) || !std::isfinite(world_v)) return static_cast<jlong>(-1);
+    float min_x = g_mesh.vertices.front().position.x;
+    float max_x = min_x;
+    float min_y = g_mesh.vertices.front().position.y;
+    float max_y = min_y;
+    float min_z = g_mesh.vertices.front().position.z;
+    float max_z = min_z;
+    for (const auto& vertex : g_mesh.vertices) {
+        min_x = std::min(min_x, vertex.position.x); max_x = std::max(max_x, vertex.position.x);
+        min_y = std::min(min_y, vertex.position.y); max_y = std::max(max_y, vertex.position.y);
+        min_z = std::min(min_z, vertex.position.z); max_z = std::max(max_z, vertex.position.z);
+    }
+    const float span = std::max({max_x-min_x, max_y-min_y, max_z-min_z, 1024.0f}) + 4096.0f;
+    goldsrc::renderer::Ray ray;
+    if (view == 0) ray = {{world_h, world_v, max_z + span}, {0,0,-1}};
+    else if (view == 1) ray = {{world_h, max_y + span, world_v}, {0,-1,0}};
+    else ray = {{max_x + span, world_h, world_v}, {-1,0,0}};
+    goldsrc::renderer::PickHit hit;
+    goldsrc::renderer::ViewportError error;
+    if (!goldsrc::renderer::pick_mesh(g_mesh, ray, hit, &error) || !hit.hit ||
+        hit.face_index >= g_mesh.faces.size()) {
+        g_selected_entity = std::numeric_limits<std::size_t>::max();
+        g_selected_brush = std::numeric_limits<std::size_t>::max();
+        g_selected_wireframe.clear();
+        return static_cast<jlong>(-1);
+    }
+    const auto& face = g_mesh.faces[hit.face_index];
+    g_selected_entity = face.entity_index;
+    g_selected_brush = face.brush_index;
+    build_wireframe_for(g_mesh, g_selected_wireframe, true, g_selected_entity, g_selected_brush);
+    const std::uint64_t packed = (static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu) << 32) |
+                                 static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu);
+    return static_cast<jlong>(packed);
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetSelectedWireframe(JNIEnv* env, jobject) {
+    const jsize count = static_cast<jsize>(g_selected_wireframe.size());
+    jfloatArray result = env->NewFloatArray(count);
+    if (result && count > 0)
+        env->SetFloatArrayRegion(result, 0, count, g_selected_wireframe.data());
     return result;
 }
 
