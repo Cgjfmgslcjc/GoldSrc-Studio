@@ -45,7 +45,7 @@ public:
     bool decode_texture(std::size_t entry_index, Texture& out,
                         Error* error = nullptr) const;
 
-    std::size_t find_texture(const std::string& name) const noexcept;
+    std::size_t find_texture(const std::string& name) const;
 
 private:
     std::vector<std::uint8_t> bytes_;
