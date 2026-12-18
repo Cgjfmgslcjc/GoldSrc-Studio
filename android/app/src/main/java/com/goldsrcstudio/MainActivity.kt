@@ -220,15 +220,18 @@ class MainActivity : Activity() {
     private var previousY = 0f
     private val wadFiles = ArrayList<ByteArray>()
     private var loadedMapBytes: ByteArray? = null
+    private var loadedBspBytes: ByteArray? = null
     private var loadedWadSnapshot: Array<ByteArray> = emptyArray()
     private val requestMap = 1001
     private val requestWad = 1002
+    private val requestBsp = 1003
 
     external fun nativeInitialize(): String?
     external fun nativeResize(width: Int, height: Int)
     external fun nativeDraw()
     external fun nativeRotate(dx: Float, dy: Float)
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
+    external fun nativeLoadBsp(bspBytes: ByteArray): String?
     external fun nativeGetWireframe(): FloatArray
     external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float): Long
     external fun nativeGetSelectedWireframe(): FloatArray
@@ -286,14 +289,17 @@ class MainActivity : Activity() {
                 if (error != null) {
                     runOnUiThread { showMessage(error) }
                 } else {
+                    val savedBsp = loadedBspBytes
                     val savedMap = loadedMapBytes
-                    if (savedMap != null) {
-                        val restoreError = nativeLoadMap(savedMap, loadedWadSnapshot)
-                        if (restoreError == null) {
-                            val wireframe = nativeGetWireframe()
-                            runOnUiThread { setMapWireframe(wireframe) }
-                        } else runOnUiThread { status.text = "Restore failed: $restoreError" }
+                    val restoreError = when {
+                        savedBsp != null -> nativeLoadBsp(savedBsp)
+                        savedMap != null -> nativeLoadMap(savedMap, loadedWadSnapshot)
+                        else -> null
                     }
+                    if (restoreError == null && (savedBsp != null || savedMap != null)) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread { setMapWireframe(wireframe) }
+                    } else if (restoreError != null) runOnUiThread { status.text = "Restore failed: $restoreError" }
                 }
             }
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -342,6 +348,7 @@ class MainActivity : Activity() {
         }
         bar.addView(title, LinearLayout.LayoutParams(-2, -1))
         addToolbarButton(bar, "Open MAP") { chooseMap() }
+        addToolbarButton(bar, "Open BSP") { chooseBsp() }
         addToolbarButton(bar, "Add WAD") { chooseWads() }
         addToolbarButton(bar, "Fit 2D") {
             topView.setWireframe(nativeWireframeCache)
@@ -432,7 +439,7 @@ class MainActivity : Activity() {
     }
 
     private fun pickBrush(view: Int, worldH: Float, worldV: Float) {
-        if (loadedMapBytes == null) return
+        if (loadedMapBytes == null && loadedBspBytes == null) return
         surface.queueEvent {
             val selected = nativePickOrthographic(view, worldH, worldV)
             val outline = if (selected >= 0L) nativeGetSelectedWireframe() else FloatArray(0)
@@ -461,6 +468,14 @@ class MainActivity : Activity() {
         startActivityForResult(intent, requestMap)
     }
 
+    private fun chooseBsp() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, requestBsp)
+    }
+
     private fun chooseWads() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -486,6 +501,23 @@ class MainActivity : Activity() {
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
                 status.text = "Loaded ${wadFiles.size} WAD archive(s)."
+            } else if (requestCode == requestBsp) {
+                val uri = data.data ?: return
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Cannot read selected BSP")
+                status.text = "Decompiling BSP30 surfaces and embedded textures..."
+                loadedBspBytes = bytes
+                loadedMapBytes = null
+                surface.queueEvent {
+                    val error = nativeLoadBsp(bytes)
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread {
+                            setMapWireframe(wireframe)
+                            status.text = "BSP decompiled  |  Embedded textures  |  Polygon geometry in 4 views"
+                        }
+                    } else runOnUiThread { status.text = "BSP decompile failed: $error" }
+                }
             } else if (requestCode == requestMap) {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
@@ -493,6 +525,7 @@ class MainActivity : Activity() {
                 status.text = "Loading MAP and rebuilding all four views..."
                 val wadArray = wadFiles.toTypedArray()
                 loadedMapBytes = bytes
+                loadedBspBytes = null
                 loadedWadSnapshot = wadArray
                 surface.queueEvent {
                     val error = nativeLoadMap(bytes, wadArray)
