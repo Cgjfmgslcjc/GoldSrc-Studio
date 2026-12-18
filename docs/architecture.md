@@ -34,7 +34,7 @@ The first implementation must identify and validate the BSP version and lump dir
 2. BSP header/lump parser with bounds checks and round-trip tests.
 3. Entity lump parser/editor/serializer, preserving unrelated lumps.
 4. MAP parser/serializer with legacy and Valve 220 texture projection support. (Initial core implementation is now committed.)
-5. WAD3 reader, miptex/palette decoding and texture browser.
+5. WAD3 reader, miptex/palette decoding and texture browser. (Initial archive reader and indexed texture decoder are now committed.)
 6. Brush geometry reconstruction, validation and editing operations.
 7. BSP inspection UI and entity property editor.
 8. Shared viewport, selection and brush editing.
@@ -48,6 +48,7 @@ The first implementation must identify and validate the BSP version and lump dir
 - Unit tests for valid and malformed headers/lump ranges.
 - Golden-file tests using legally distributable sample maps.
 - MAP parser tests for legacy and Valve 220 face syntax, property escaping, serialization round trips, invalid scales and malformed comments.
+- WAD3 tests for directory bounds, mip-level ranges, palette decoding and invalid palette data.
 - Round-trip tests that compare untouched lump bytes.
 - Entity edits tested for correct parsing, escaping, serialization and engine loading.
 - Regression fixtures for BSP variants encountered in supported GoldSrc-compatible games.
