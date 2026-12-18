@@ -23,7 +23,7 @@ struct Mat4 {
 struct Camera {
     Vec3 position{0, 0, 128};
     Vec3 target{0, 0, 0};
-    Vec3 up{0, 0, 1};
+    Vec3 up{0, 1, 0};
     float vertical_fov_degrees = 60.0f;
     float near_clip = 0.1f;
     float far_clip = 8192.0f;
