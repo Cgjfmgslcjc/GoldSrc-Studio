@@ -38,13 +38,14 @@ The first implementation must identify and validate the BSP version and lump dir
 6. Convex brush geometry reconstruction from face planes. (Initial intersection and outward-winding implementation is now committed.)
 7. WAD texture-to-material binding and MAP texture preview. (Core archive mounting, override resolution and per-face binding are implemented.)
 8. CPU render-mesh generation: triangulated brush faces, normals, UV projection and indexed-palette conversion. (Implemented; exact legacy Hammer texture-axis selection remains pending.)
-9. Viewport math and interaction foundation: OpenGL-compatible view/projection matrices, pixel-to-world screen rays and nearest-triangle face picking. (Implemented and covered by unit tests; GPU draw backend and Android touch integration remain pending.)
-10. BSP inspection UI and entity property editor.
-11. Shared viewport, selection and brush editing.
-12. Compiler integration and map validation.
-13. MDL reader, SMD import/export and QC pipeline.
-14. Mesh/UV/skeleton/animation editing.
-15. Xash3D preview integration and device-level testing.
+9. Viewport math and interaction foundation: OpenGL-compatible view/projection matrices, pixel-to-world screen rays and nearest-triangle face picking. (Implemented and covered by unit tests.)
+10. Android OpenGL ES 3 viewport and document loading: SAF MAP/WAD selection, JNI bridge, MAP parsing, WAD3 mounting, material resolution, mesh generation and GPU upload. (Initial end-to-end MAP/WAD preview path committed; Android build and device validation remain in progress.)
+11. BSP inspection UI and entity property editor.
+12. Shared viewport, selection and brush editing.
+13. Compiler integration and map validation.
+14. MDL reader, SMD import/export and QC pipeline.
+15. Mesh/UV/skeleton/animation editing.
+16. Xash3D preview integration and device-level testing.
 
 ## 4. Testing requirements
 
