@@ -6,9 +6,12 @@
 
 #include <jni.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +23,7 @@ goldsrc::material::Library g_materials;
 float g_orbit_yaw = 0.0f;
 float g_orbit_pitch = 0.0f;
 bool g_orbit_initialized = false;
+std::vector<float> g_wireframe;
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -45,6 +49,51 @@ goldsrc::renderer::Mesh make_demo_mesh() {
         mesh.faces.push_back(render_face);
     }
     return mesh;
+}
+
+using PointKey = std::array<std::int64_t, 3>;
+
+PointKey point_key(const goldsrc::renderer::RenderVertex& vertex) {
+    constexpr double precision = 1000.0;
+    return {static_cast<std::int64_t>(std::llround(vertex.position.x * precision)),
+            static_cast<std::int64_t>(std::llround(vertex.position.y * precision)),
+            static_cast<std::int64_t>(std::llround(vertex.position.z * precision))};
+}
+
+void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
+    g_wireframe.clear();
+    using EdgeKey = std::pair<PointKey, PointKey>;
+    std::set<EdgeKey> emitted;
+    for (const auto& face : mesh.faces) {
+        std::map<EdgeKey, std::pair<unsigned, std::pair<PointKey, PointKey>>> edges;
+        const std::uint64_t end = static_cast<std::uint64_t>(face.first_index) + face.index_count;
+        if (face.index_count % 3 != 0 || end > mesh.indices.size()) continue;
+        for (std::uint32_t offset = 0; offset < face.index_count; offset += 3) {
+            const std::uint32_t ids[3] = {
+                mesh.indices[face.first_index + offset],
+                mesh.indices[face.first_index + offset + 1],
+                mesh.indices[face.first_index + offset + 2]
+            };
+            for (int side = 0; side < 3; ++side) {
+                if (ids[side] >= mesh.vertices.size() || ids[(side + 1) % 3] >= mesh.vertices.size()) continue;
+                const auto a = point_key(mesh.vertices[ids[side]]);
+                const auto b = point_key(mesh.vertices[ids[(side + 1) % 3]]);
+                const EdgeKey key = a < b ? EdgeKey{a,b} : EdgeKey{b,a};
+                auto& entry = edges[key];
+                ++entry.first;
+                entry.second = {key.first, key.second};
+            }
+        }
+        for (const auto& item : edges) {
+            if (item.second.first != 1 || !emitted.insert(item.first).second) continue;
+            const auto& a = item.second.second.first;
+            const auto& b = item.second.second.second;
+            g_wireframe.insert(g_wireframe.end(), {
+                static_cast<float>(a[0] / 1000.0), static_cast<float>(a[1] / 1000.0), static_cast<float>(a[2] / 1000.0),
+                static_cast<float>(b[0] / 1000.0), static_cast<float>(b[1] / 1000.0), static_cast<float>(b[2] / 1000.0)
+            });
+        }
+    }
 }
 
 bool copy_bytes(JNIEnv* env, jbyteArray array, std::vector<std::uint8_t>& out) {
@@ -107,6 +156,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
 
     g_materials = std::move(materials);
+    build_wireframe(mesh);
 
     if (mesh.vertices.empty()) return env->NewStringUTF("MAP contains no renderable brush geometry");
     goldsrc::map::Vec3 minimum = mesh.vertices.front().position;
@@ -137,6 +187,15 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     g_camera.near_clip = std::max(0.1f, radius / 1000.0f);
     g_camera.far_clip = std::max(8192.0f, radius * 12.0f);
     return nullptr;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetWireframe(JNIEnv* env, jobject) {
+    const jsize count = static_cast<jsize>(g_wireframe.size());
+    jfloatArray result = env->NewFloatArray(count);
+    if (result && count > 0)
+        env->SetFloatArrayRegion(result, 0, count, g_wireframe.data());
+    return result;
 }
 
 extern "C" JNIEXPORT void JNICALL
