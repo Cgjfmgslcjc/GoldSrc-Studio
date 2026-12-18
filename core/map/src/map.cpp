@@ -24,7 +24,7 @@ public:
     explicit Lexer(const std::string& input) : input_(input) {}
 
     bool next(Token& token, std::string& error) {
-        skip_space_and_comments();
+        if (!skip_space_and_comments(error)) return false;
         token = {};
         token.line = line_;
         token.column = column_;
@@ -56,14 +56,14 @@ private:
         }
     }
 
-    void skip_space_and_comments() {
+    bool skip_space_and_comments(std::string& error) {
         for (;;) {
             while (position_ < input_.size() &&
                    (input_[position_] == ' ' || input_[position_] == '\t' ||
                     input_[position_] == '\r' || input_[position_] == '\n')) {
                 advance();
             }
-            if (position_ + 1 >= input_.size() || input_[position_] != '/') return;
+            if (position_ + 1 >= input_.size() || input_[position_] != '/') return true;
             if (input_[position_ + 1] == '/') {
                 while (position_ < input_.size() && input_[position_] != '\n') advance();
                 continue;
@@ -75,13 +75,16 @@ private:
                        !(input_[position_] == '*' && input_[position_ + 1] == '/')) {
                     advance();
                 }
-                if (position_ + 1 < input_.size()) {
-                    advance();
-                    advance();
+                if (position_ + 1 >= input_.size()) {
+                    error = "unterminated block comment at line " + std::to_string(line_) +
+                            ", column " + std::to_string(column_);
+                    return false;
                 }
+                advance();
+                advance();
                 continue;
             }
-            return;
+            return true;
         }
     }
 
@@ -313,6 +316,15 @@ void write_quoted(std::ostringstream& out, const std::string& value) {
     out << '"';
 }
 
+bool safe_texture_name(const std::string& name) {
+    if (name.empty()) return false;
+    for (unsigned char c : name) {
+        if (c <= 0x20 || c == '"' || c == '{' || c == '}' || c == '(' ||
+            c == ')' || c == '[' || c == ']') return false;
+    }
+    return true;
+}
+
 bool finite_face(const Face& face) {
     for (const auto& p : face.points) {
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return false;
@@ -369,15 +381,16 @@ bool Document::serialize(std::string& out, std::string* error) const {
             }
             stream << "  {\n";
             for (const auto& face : brush.faces) {
-                if (!finite_face(face) || face.texture.empty()) {
-                    if (error) *error = "face contains invalid numeric data or an empty texture name";
+                if (!finite_face(face) || !safe_texture_name(face.texture)) {
+                    if (error) *error = "face contains invalid numeric data or a texture name that cannot be written in MAP syntax";
                     return false;
                 }
                 stream << "    ( " << face.points[0].x << ' ' << face.points[0].y << ' ' << face.points[0].z
                        << " ) ( " << face.points[1].x << ' ' << face.points[1].y << ' ' << face.points[1].z
                        << " ) ( " << face.points[2].x << ' ' << face.points[2].y << ' ' << face.points[2].z
                        << " ) ";
-                write_quoted(stream, face.texture);
+                // GoldSrc MAP compilers expect the texture identifier as a bare token.
+                stream << face.texture;
                 if (face.mapping == TextureMapping::Valve220) {
                     stream << " [ " << face.u_axis[0] << ' ' << face.u_axis[1] << ' ' << face.u_axis[2] << ' ' << face.u_axis[3]
                            << " ] [ " << face.v_axis[0] << ' ' << face.v_axis[1] << ' ' << face.v_axis[2] << ' ' << face.v_axis[3]
