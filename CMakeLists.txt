@@ -8,6 +8,7 @@ add_subdirectory(core/map)
 add_subdirectory(core/wad)
 add_subdirectory(core/geometry)
 add_subdirectory(core/material)
+add_subdirectory(core/renderer)
 
 if(GOLDSRC_STUDIO_BUILD_TESTS)
     enable_testing()
