@@ -1,6 +1,7 @@
 #include "gles_viewport.hpp"
 
 #include <cstddef>
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 
@@ -128,6 +129,8 @@ bool GlesViewport::upload(const goldsrc::renderer::Mesh& mesh, std::string& erro
     for (std::size_t i = 0; i < mesh.textures.size(); ++i) {
         const auto& source = mesh.textures[i];
         if (source.width == 0 || source.height == 0 ||
+            source.width > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max()) ||
+            source.height > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max()) ||
             source.pixels.size() != static_cast<std::size_t>(source.width) * source.height) {
             error = "viewport received a malformed RGBA texture";
             for (auto& texture : new_textures) if (texture.id) glDeleteTextures(1, &texture.id);
@@ -147,6 +150,7 @@ bool GlesViewport::upload(const goldsrc::renderer::Mesh& mesh, std::string& erro
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 
+    glBindVertexArray(vertex_array_);
     glBindBuffer(GL_ARRAY_BUFFER, vertex_buffer_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(GpuVertex)),
                  vertices.data(), GL_STATIC_DRAW);
@@ -154,8 +158,8 @@ bool GlesViewport::upload(const goldsrc::renderer::Mesh& mesh, std::string& erro
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,
                  static_cast<GLsizeiptr>(mesh.indices.size() * sizeof(std::uint32_t)),
                  mesh.indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
     for (auto& texture : textures_) if (texture.id) glDeleteTextures(1, &texture.id);
     textures_ = std::move(new_textures);
@@ -198,6 +202,8 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
             glDepthMask(GL_FALSE);
         }
         for (const auto& face : faces_) {
+            const std::uint64_t face_end = static_cast<std::uint64_t>(face.first_index) + face.index_count;
+            if (face.index_count % 3 != 0 || face_end > static_cast<std::uint64_t>(index_count_)) continue;
             const bool has_texture = face.texture_found && face.texture_index < textures_.size();
             const bool transparent = has_texture && textures_[face.texture_index].transparent;
             if (static_cast<int>(transparent) != transparent_pass) continue;
