@@ -11,3 +11,10 @@ add_executable(goldsrc_map_tests
 
 target_link_libraries(goldsrc_map_tests PRIVATE goldsrc_map)
 add_test(NAME goldsrc_map_tests COMMAND goldsrc_map_tests)
+
+add_executable(goldsrc_wad_tests
+    wad_tests.cpp
+)
+
+target_link_libraries(goldsrc_wad_tests PRIVATE goldsrc_wad)
+add_test(NAME goldsrc_wad_tests COMMAND goldsrc_wad_tests)
