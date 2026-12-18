@@ -32,7 +32,8 @@ private class Grid2DView(
     private val horizontalAxis: Int,
     private val verticalAxis: Int,
     private val horizontalName: String,
-    private val verticalName: String
+    private val verticalName: String,
+    private val onPick: (Float, Float) -> Unit
 ) : View(context) {
     private val backgroundPaint = Paint().apply { color = Color.rgb(48, 51, 56) }
     private val minorGridPaint = Paint( Paint.ANTI_ALIAS_FLAG).apply {
@@ -57,6 +58,8 @@ private class Grid2DView(
         color = Color.rgb(25, 28, 32); strokeWidth = 1f; style = Paint.Style.STROKE
     }
     private var segments = FloatArray(0)
+    private var selectedSegments = FloatArray(0)
+    private val selectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 65); strokeWidth = 4f }
     private var zoom = 0.45f
     private var panX = 0f
     private var panY = 0f
@@ -80,6 +83,11 @@ private class Grid2DView(
     fun setWireframe(data: FloatArray) {
         segments = data
         fitGeometry()
+        invalidate()
+    }
+
+    fun setSelectedWireframe(data: FloatArray) {
+        selectedSegments = data
         invalidate()
     }
 
@@ -155,6 +163,15 @@ private class Grid2DView(
             canvas.drawLine(x1, y1, x2, y2, geometryPaint)
             i += 6
         }
+        i = 0
+        while (i + 5 < selectedSegments.size) {
+            val x1 = cx + selectedSegments[i + horizontalAxis] * zoom
+            val y1 = cy - selectedSegments[i + verticalAxis] * zoom
+            val x2 = cx + selectedSegments[i + 3 + horizontalAxis] * zoom
+            val y2 = cy - selectedSegments[i + 3 + verticalAxis] * zoom
+            canvas.drawLine(x1, y1, x2, y2, selectedPaint)
+            i += 6
+        }
         canvas.drawText("$horizontalName / $verticalName", 10f, height - 10f, textPaint)
         canvas.drawRect(Rect(0, 0, width, height), borderPaint)
     }
@@ -175,7 +192,14 @@ private class Grid2DView(
                 lastX = event.x; lastY = event.y
                 return true
             }
-            MotionEvent.ACTION_UP -> performClick()
+            MotionEvent.ACTION_UP -> {
+                if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                    val cx = width * 0.5f + panX
+                    val cy = height * 0.5f + panY
+                    onPick((event.x - cx) / zoom, (cy - event.y) / zoom)
+                }
+                performClick()
+            }
         }
         return true
     }
@@ -206,6 +230,8 @@ class MainActivity : Activity() {
     external fun nativeRotate(dx: Float, dy: Float)
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeGetWireframe(): FloatArray
+    external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float): Long
+    external fun nativeGetSelectedWireframe(): FloatArray
     external fun nativeRelease()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -231,9 +257,9 @@ class MainActivity : Activity() {
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
-        topView = Grid2DView(this, 0, 1, "X", "Y")
-        frontView = Grid2DView(this, 0, 2, "X", "Z")
-        sideView = Grid2DView(this, 1, 2, "Y", "Z")
+        topView = Grid2DView(this, 0, 1, "X", "Y") { h, v -> pickBrush(0, h, v) }
+        frontView = Grid2DView(this, 0, 2, "X", "Z") { h, v -> pickBrush(1, h, v) }
+        sideView = Grid2DView(this, 1, 2, "Y", "Z") { h, v -> pickBrush(2, h, v) }
         surface = object : GLSurfaceView(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 when (event.actionMasked) {
@@ -396,6 +422,33 @@ class MainActivity : Activity() {
         topView.setWireframe(data)
         frontView.setWireframe(data)
         sideView.setWireframe(data)
+        clearSelectionOverlay()
+    }
+
+    private fun clearSelectionOverlay() {
+        topView.setSelectedWireframe(FloatArray(0))
+        frontView.setSelectedWireframe(FloatArray(0))
+        sideView.setSelectedWireframe(FloatArray(0))
+    }
+
+    private fun pickBrush(view: Int, worldH: Float, worldV: Float) {
+        if (loadedMapBytes == null) return
+        surface.queueEvent {
+            val selected = nativePickOrthographic(view, worldH, worldV)
+            val outline = if (selected >= 0L) nativeGetSelectedWireframe() else FloatArray(0)
+            runOnUiThread {
+                topView.setSelectedWireframe(outline)
+                frontView.setSelectedWireframe(outline)
+                sideView.setSelectedWireframe(outline)
+                if (selected < 0L) {
+                    status.text = "No brush at cursor"
+                } else {
+                    val entity = (selected ushr 32).toUInt()
+                    val brush = selected.toUInt()
+                    status.text = "Selected brush  |  Entity $entity  |  Brush $brush  |  Tap another 2D view to change selection"
+                }
+            }
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
