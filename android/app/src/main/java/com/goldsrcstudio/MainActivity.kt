@@ -8,7 +8,6 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.graphics.Color
 import android.view.Gravity
-import android.view.View
 import android.widget.Toast
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -26,7 +25,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        System.loadLibrary("goldsrc_studio")
         val root = FrameLayout(this)
         surface = object : GLSurfaceView(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -50,7 +48,7 @@ class MainActivity : Activity() {
         }
         surface.setEGLContextClientVersion(3)
         surface.preserveEGLContextOnPause = false
-        surface.setRenderer(object : Renderer {
+        surface.setRenderer(object : GLSurfaceView.Renderer {
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 val error = nativeInitialize()
                 if (error != null) runOnUiThread {
