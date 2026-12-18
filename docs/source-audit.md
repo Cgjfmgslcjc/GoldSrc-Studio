@@ -39,7 +39,7 @@ The repository is split into substantial subsystems, including:
 
 ### Useful findings
 
-- The editor's GoldSource environment explicitly wires WAD3, sprite, environment/sky texture and FGD providers.
+- The editor's GoldSource environment explicitly wires WAD3, sprite, environment/sky texture and FGD providers. The format-conversion project references the separate NuGet packages `Sledge.Formats`, `Sledge.Formats.Bsp` and `Sledge.Formats.Map`; the MAP/BSP parser implementation is therefore not all present in the visible Hammertime source tree. These package versions and their own licenses must be audited separately before reuse.
 - Its environment searches game/mod directories and addon/download/HD folders, which is a useful reference for a future Android project asset browser.
 - GoldSource texture behavior includes special handling for null/bevel, clip, trigger, hint, origin and skip textures.
 - Its map conversion layer has explicit Entity, Solid and Face adapters. Face data carries texture name, plane, vertices, U/V axes, scale, shift and rotation. This is a useful checklist for our MAP representation.
@@ -81,7 +81,7 @@ Important source areas:
 - `src/libmm3d/model_texture.cc`: model material/texture logic.
 - `src/tests/libmm3d/filter_ms3d_test.cc`: MS3D format tests.
 
-The model core represents geometry as triangles and includes vertices, groups/material assignments, texture coordinates, joints, points, skeletal animation, frame animation and influence data. The SMD filter explicitly identifies GoldSrc/GoldSource vertex format behavior and disables multiple influences for that target. Its SMD reader currently returns unsupported; the implementation is an exporter, not a complete bidirectional SMD solution.
+The model core represents geometry as triangles and includes vertices, groups/material assignments, texture coordinates, joints, points, skeletal animation, frame animation and influence data. The MS3D filter implements both reading and writing, and its test suite performs load → save → reload comparisons against reference model files, including a weighted model. It supports MS3D file versions 3 and 4 and preserves several sub-version/extra metadata fields. The inspected reader also contains a TODO to verify the declared vertex count against the remaining file size, so our independent parser should add strict count/overflow/bounds checks rather than copying that behavior. The SMD filter explicitly identifies GoldSrc/GoldSource vertex format behavior and disables multiple influences for that target, but its `readFile` returns unsupported; the inspected implementation is an exporter, not a complete bidirectional SMD solution.
 
 ### Android implications
 
@@ -142,6 +142,13 @@ The next coherent milestone should be the **MAP + WAD authoring foundation**, no
 
 This gives the project an editable authoring format and texture source. BSP inspection remains useful for opening compiled maps, but MAP is the better basis for creating and editing brushes.
 
-## 8. Audit limitations
+## 8. Additional implementation observations
+
+- Hammertime's GoldSource project and the Sledge editor project both target Windows-specific .NET frameworks. The editor project directly references `System.Windows.Forms`, `System.Drawing` and other desktop APIs. This confirms that only isolated algorithms/data concepts are plausible candidates for porting; its UI and runtime stack are not.
+- Hammertime's format adapter maps MAP face data into editor faces, including plane, winding, texture name, U/V axes, scale, shift and rotation. It reconstructs brush polygons from face planes using a polyhedron operation. This is a useful behavioral reference, but our MAP model should retain the original plane points and texture projection values so serialization does not depend on a lossy reconstruction.
+- MM3D's MS3D reader uses the `MS3D000000` signature, accepts versions 3 and 4, reads vertices/triangles/groups/materials/joints/keyframes, validates triangle vertex indices and flips the T texture coordinate. The corresponding tests show round-trip behavior is an important quality bar.
+- MM3D's SMD exporter writes nodes, skeleton frames and triangles, handles a default root joint for unrigged meshes, and explicitly handles GoldSrc's single-influence vertex convention. We should write a parser for SMD independently rather than treating this exporter as a bidirectional codec.
+
+## 9. Audit limitations
 
 This is a source-tree and targeted-file review, not a full build or line-by-line audit of every dependency. No external repository has been copied into GoldSrc Studio. No Android build or APK has been produced by this audit.
