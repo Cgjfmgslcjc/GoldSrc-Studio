@@ -48,4 +48,4 @@ The BSP30 header/lump parser and entity-lump editing API are present. The MAP co
 
 ## Status
 
-Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, model editor or APK is available yet. A Linux GitHub Actions CMake/CTest workflow is active. The initial BSP + MAP test run passed; the expanded MAP + WAD3 build is currently being checked.
+Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, model editor or APK is available yet. A Linux GitHub Actions CMake/CTest workflow is active. The expanded BSP + MAP + WAD3 build and all registered tests passed in GitHub Actions (run #11).
