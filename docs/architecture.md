@@ -37,13 +37,14 @@ The first implementation must identify and validate the BSP version and lump dir
 5. WAD3 reader, miptex/palette decoding and texture browser. (Initial archive reader and indexed texture decoder are now committed.)
 6. Convex brush geometry reconstruction from face planes. (Initial intersection and outward-winding implementation is now committed.)
 7. WAD texture-to-material binding and MAP texture preview. (Core archive mounting, override resolution and per-face binding are implemented.)
-8. CPU render-mesh generation: triangulated brush faces, normals, UV projection and indexed-palette conversion. (Initial implementation committed; exact legacy Hammer texture-axis selection and GPU viewport remain pending.)
-9. BSP inspection UI and entity property editor.
-10. Shared viewport, selection and brush editing.
-11. Compiler integration and map validation.
-12. MDL reader, SMD import/export and QC pipeline.
-13. Mesh/UV/skeleton/animation editing.
-14. Xash3D preview integration and device-level testing.
+8. CPU render-mesh generation: triangulated brush faces, normals, UV projection and indexed-palette conversion. (Implemented; exact legacy Hammer texture-axis selection remains pending.)
+9. Viewport math and interaction foundation: OpenGL-compatible view/projection matrices, pixel-to-world screen rays and nearest-triangle face picking. (Implemented and covered by unit tests; GPU draw backend and Android touch integration remain pending.)
+10. BSP inspection UI and entity property editor.
+11. Shared viewport, selection and brush editing.
+12. Compiler integration and map validation.
+13. MDL reader, SMD import/export and QC pipeline.
+14. Mesh/UV/skeleton/animation editing.
+15. Xash3D preview integration and device-level testing.
 
 ## 4. Testing requirements
 
@@ -54,6 +55,7 @@ The first implementation must identify and validate the BSP version and lump dir
 - Material tests for multiple WAD precedence, case-insensitive lookup, missing textures, MAP face bindings and invalid archive handling.
 - Convex brush geometry tests for a cube, reversed input plane winding, face vertex counts and degenerate planes.
 - Renderer tests for brush triangulation, Valve 220 UV projection, WAD palette conversion, masked transparency and malformed brush rejection.
+- Viewport tests for camera matrices, screen-ray generation, nearest-face picking and malformed mesh rejection.
 - Round-trip tests that compare untouched lump bytes.
 - Entity edits tested for correct parsing, escaping, serialization and engine loading.
 - Regression fixtures for BSP variants encountered in supported GoldSrc-compatible games.
