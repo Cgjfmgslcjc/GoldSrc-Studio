@@ -8,6 +8,8 @@
 namespace goldsrc::geometry {
 namespace {
 
+constexpr std::size_t kMaximumBrushFaces = 64;
+
 struct DVec3 {
     double x = 0;
     double y = 0;
@@ -160,6 +162,10 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
                         Error* error, float epsilon) {
     if (brush.faces.size() < 4) {
         set_error(error, "a convex brush needs at least four faces");
+        return false;
+    }
+    if (brush.faces.size() > kMaximumBrushFaces) {
+        set_error(error, "brush exceeds the face-count safety limit");
         return false;
     }
     if (!std::isfinite(epsilon) || epsilon <= 0) {
