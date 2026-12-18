@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -47,7 +48,7 @@ int main() {
     map::Brush cube;
     cube.faces.push_back(face({1,-1,-1},{1,1,-1},{1,1,1},"{MASK"));
     cube.faces.push_back(face({-1,-1,-1},{-1,-1,1},{-1,1,1},"MISSING"));
-    cube.faces.push_back(face({-1,1,-1},{-1,1,1},{1,1,1},"MISSING"));
+    cube.faces.push_back(face({-1,1,-1},{-1,1,1},{1,1,1},"{MASK"));
     cube.faces.push_back(face({-1,-1,-1},{1,-1,-1},{1,-1,1},"MISSING"));
     cube.faces.push_back(face({-1,-1,1},{1,-1,1},{1,1,1},"MISSING"));
     cube.faces.push_back(face({-1,-1,-1},{-1,1,-1},{1,1,-1},"MISSING"));
@@ -76,6 +77,9 @@ int main() {
     assert(mesh.indices.size()==36);
     assert(mesh.faces[0].texture_found);
     assert(!mesh.faces[1].texture_found);
+    assert(mesh.faces[1].texture_index==std::numeric_limits<std::size_t>::max());
+    assert(mesh.faces[2].texture_found);
+    assert(mesh.faces[0].texture_index==mesh.faces[2].texture_index);
     assert(mesh.textures.size()==1);
     assert(mesh.textures[0].name=="{MASK");
     assert(mesh.textures[0].has_transparency);
