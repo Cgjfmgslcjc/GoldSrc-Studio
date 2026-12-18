@@ -1,0 +1,47 @@
+#include "goldsrc/geometry.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <iostream>
+
+using namespace goldsrc;
+
+static map::Face face(map::Vec3 a, map::Vec3 b, map::Vec3 c, const char* texture) {
+    map::Face result;
+    result.points[0] = a;
+    result.points[1] = b;
+    result.points[2] = c;
+    result.texture = texture;
+    return result;
+}
+
+int main() {
+    map::Brush cube;
+    cube.faces.push_back(face({1,-1,-1}, {1,1,-1}, {1,1,1}, "X_POS"));
+    cube.faces.push_back(face({-1,-1,-1}, {-1,-1,1}, {-1,1,1}, "X_NEG"));
+    cube.faces.push_back(face({-1,1,-1}, {-1,1,1}, {1,1,1}, "Y_POS"));
+    cube.faces.push_back(face({-1,-1,-1}, {1,-1,-1}, {1,-1,1}, "Y_NEG"));
+    cube.faces.push_back(face({-1,-1,1}, {1,-1,1}, {1,1,1}, "Z_POS"));
+    cube.faces.push_back(face({-1,-1,-1}, {-1,1,-1}, {1,1,-1}, "Z_NEG"));
+
+    geometry::BrushMesh mesh;
+    geometry::Error error;
+    assert(geometry::build_convex_brush(cube, mesh, &error));
+    assert(mesh.vertices.size() == 8);
+    assert(mesh.faces.size() == 6);
+    for (const auto& polygon : mesh.faces) assert(polygon.indices.size() == 4);
+
+    // Reversing every plane winding should still produce the same solid.
+    map::Brush reversed = cube;
+    for (auto& f : reversed.faces) std::swap(f.points[1], f.points[2]);
+    geometry::BrushMesh reversed_mesh;
+    assert(geometry::build_convex_brush(reversed, reversed_mesh, &error));
+    assert(reversed_mesh.vertices.size() == 8);
+
+    map::Brush invalid;
+    invalid.faces.push_back(face({0,0,0}, {1,0,0}, {2,0,0}, "DEGENERATE"));
+    assert(!geometry::build_convex_brush(invalid, mesh, &error));
+
+    std::cout << "Geometry tests passed\n";
+    return 0;
+}
