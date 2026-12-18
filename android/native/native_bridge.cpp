@@ -1,6 +1,8 @@
 #include "gles_viewport.hpp"
 
 #include "goldsrc/map.hpp"
+#include "goldsrc/bsp.hpp"
+#include "goldsrc/bsp_decompiler.hpp"
 #include "goldsrc/material.hpp"
 #include "goldsrc/renderer.hpp"
 #include "goldsrc/viewport.hpp"
@@ -202,6 +204,54 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     g_camera.up = {0.0f, 0.0f, 1.0f};
     g_camera.near_clip = std::max(0.1f, radius / 1000.0f);
     g_camera.far_clip = std::max(8192.0f, radius * 12.0f);
+    return nullptr;
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArray bsp_array) {
+    std::vector<std::uint8_t> bytes;
+    if (!copy_bytes(env, bsp_array, bytes))
+        return env->NewStringUTF("BSP file is empty or could not be read");
+    goldsrc::bsp::Document document;
+    goldsrc::bsp::Error bsp_error;
+    if (!goldsrc::bsp::Document::parse(bytes, document, &bsp_error))
+        return env->NewStringUTF(bsp_error.message.c_str());
+    goldsrc::renderer::Mesh mesh;
+    goldsrc::renderer::Error render_error;
+    if (!goldsrc::renderer::decompile_bsp(document, mesh, &render_error))
+        return env->NewStringUTF(render_error.message.c_str());
+    if (!g_viewport) return env->NewStringUTF("OpenGL viewport is not initialized");
+    std::string error;
+    if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
+    g_mesh = std::move(mesh);
+    g_selected_entity = std::numeric_limits<std::size_t>::max();
+    g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
+    build_wireframe(g_mesh);
+    goldsrc::map::Vec3 minimum = g_mesh.vertices.front().position;
+    goldsrc::map::Vec3 maximum = minimum;
+    for (const auto& vertex : g_mesh.vertices) {
+        minimum.x = std::min(minimum.x, vertex.position.x);
+        minimum.y = std::min(minimum.y, vertex.position.y);
+        minimum.z = std::min(minimum.z, vertex.position.z);
+        maximum.x = std::max(maximum.x, vertex.position.x);
+        maximum.y = std::max(maximum.y, vertex.position.y);
+        maximum.z = std::max(maximum.z, vertex.position.z);
+    }
+    const goldsrc::renderer::Vec3 center{
+        (minimum.x + maximum.x) * 0.5f,
+        (minimum.y + maximum.y) * 0.5f,
+        (minimum.z + maximum.z) * 0.5f
+    };
+    const float dx = maximum.x-minimum.x, dy = maximum.y-minimum.y, dz = maximum.z-minimum.z;
+    const float radius = std::max(64.0f, std::sqrt(dx*dx+dy*dy+dz*dz)*0.5f);
+    g_camera.target = center;
+    g_orbit_initialized = false;
+    g_camera.position = {center.x+radius*1.8f, center.y-radius*1.8f, center.z+radius*1.35f};
+    g_camera.up = {0,0,1};
+    g_camera.near_clip = std::max(0.1f, radius/1000.0f);
+    g_camera.far_clip = std::max(8192.0f, radius*12.0f);
     return nullptr;
 }
 
