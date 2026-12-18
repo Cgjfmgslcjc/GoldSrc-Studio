@@ -1,0 +1,45 @@
+#pragma once
+
+#include "goldsrc/renderer.hpp"
+#include "goldsrc/viewport.hpp"
+
+#include <GLES3/gl3.h>
+#include <string>
+#include <vector>
+
+namespace goldsrc::android_viewport {
+
+class GlesViewport {
+public:
+    GlesViewport() = default;
+    ~GlesViewport();
+    GlesViewport(const GlesViewport&) = delete;
+    GlesViewport& operator=(const GlesViewport&) = delete;
+
+    bool initialize(std::string& error);
+    bool upload(const goldsrc::renderer::Mesh& mesh, std::string& error);
+    void resize(int width, int height);
+    void draw(const goldsrc::renderer::Camera& camera);
+    void release();
+
+private:
+    struct GpuTexture {
+        GLuint id = 0;
+        bool transparent = false;
+    };
+    GLuint program_ = 0;
+    GLuint vertex_buffer_ = 0;
+    GLuint index_buffer_ = 0;
+    GLuint vertex_array_ = 0;
+    GLint matrix_location_ = -1;
+    GLint use_texture_location_ = -1;
+    GLint color_location_ = -1;
+    GLint sampler_location_ = -1;
+    GLsizei index_count_ = 0;
+    int width_ = 1;
+    int height_ = 1;
+    std::vector<goldsrc::renderer::RenderFace> faces_;
+    std::vector<GpuTexture> textures_;
+};
+
+} // namespace goldsrc::android_viewport
