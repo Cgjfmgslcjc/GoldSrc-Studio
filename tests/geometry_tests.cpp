@@ -30,7 +30,21 @@ int main() {
     assert(geometry::build_convex_brush(cube, mesh, &error));
     assert(mesh.vertices.size() == 8);
     assert(mesh.faces.size() == 6);
-    for (const auto& polygon : mesh.faces) assert(polygon.indices.size() == 4);
+    for (const auto& polygon : mesh.faces) {
+        assert(polygon.indices.size() == 4);
+        const auto a = mesh.vertices[polygon.indices[0]];
+        const auto b = mesh.vertices[polygon.indices[1]];
+        const auto c = mesh.vertices[polygon.indices[2]];
+        const float abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+        const float acx = c.x - a.x, acy = c.y - a.y, acz = c.z - a.z;
+        const float nx = aby * acz - abz * acy;
+        const float ny = abz * acx - abx * acz;
+        const float nz = abx * acy - aby * acx;
+        const float cx = (a.x + b.x + c.x) / 3.0f;
+        const float cy = (a.y + b.y + c.y) / 3.0f;
+        const float cz = (a.z + b.z + c.z) / 3.0f;
+        assert(nx * cx + ny * cy + nz * cz > 0);
+    }
 
     // Reversing every plane winding should still produce the same solid.
     map::Brush reversed = cube;
