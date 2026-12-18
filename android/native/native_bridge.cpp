@@ -17,6 +17,9 @@ namespace {
 std::unique_ptr<goldsrc::android_viewport::GlesViewport> g_viewport;
 goldsrc::renderer::Camera g_camera;
 goldsrc::material::Library g_materials;
+float g_orbit_yaw = 0.0f;
+float g_orbit_pitch = 0.0f;
+bool g_orbit_initialized = false;
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -126,6 +129,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     const float dz = maximum.z - minimum.z;
     const float radius = std::max(64.0f, std::sqrt(dx*dx + dy*dy + dz*dz) * 0.5f);
     g_camera.target = center;
+    g_orbit_initialized = false;
     g_camera.position = {center.x + radius * 1.8f,
                          center.y - radius * 1.8f,
                          center.z + radius * 1.35f};
@@ -153,14 +157,17 @@ Java_com_goldsrcstudio_MainActivity_nativeRotate(JNIEnv*, jobject, jfloat dx, jf
         g_camera.position.z - g_camera.target.z
     };
     const float radius = std::max(20.0f, std::sqrt(offset.x*offset.x + offset.y*offset.y + offset.z*offset.z));
-    static float yaw = 0.65f;
-    static float pitch = 0.45f;
-    yaw += dx * 0.006f;
-    pitch = std::max(-1.35f,std::min(1.35f,pitch + dy * 0.006f));
-    const float horizontal = radius * std::cos(pitch);
-    g_camera.position = {g_camera.target.x + horizontal*std::cos(yaw),
-                         g_camera.target.y + horizontal*std::sin(yaw),
-                         g_camera.target.z + radius*std::sin(pitch)};
+    if (!g_orbit_initialized) {
+        g_orbit_yaw = std::atan2(offset.y, offset.x);
+        g_orbit_pitch = std::asin(std::max(-1.0f, std::min(1.0f, offset.z / radius)));
+        g_orbit_initialized = true;
+    }
+    g_orbit_yaw += dx * 0.006f;
+    g_orbit_pitch = std::max(-1.35f,std::min(1.35f,g_orbit_pitch + dy * 0.006f));
+    const float horizontal = radius * std::cos(g_orbit_pitch);
+    g_camera.position = {g_camera.target.x + horizontal*std::cos(g_orbit_yaw),
+                         g_camera.target.y + horizontal*std::sin(g_orbit_yaw),
+                         g_camera.target.z + radius*std::sin(g_orbit_pitch)};
     g_camera.up = {0,0,1};
 }
 
