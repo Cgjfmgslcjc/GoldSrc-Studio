@@ -7,6 +7,11 @@
 using namespace goldsrc::renderer;
 
 int main() {
+    Camera defaults;
+    Mat4 default_matrix;
+    ViewportError default_error;
+    assert(build_view_projection(defaults,1280,720,default_matrix,&default_error));
+
     Camera camera;
     camera.position={0,0,10};
     camera.target={0,0,0};
