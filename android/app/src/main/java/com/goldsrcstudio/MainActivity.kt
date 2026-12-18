@@ -2,24 +2,196 @@ package com.goldsrcstudio
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.graphics.Color
-import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.Toast
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+private class Grid2DView(
+    context: android.content.Context,
+    private val horizontalAxis: Int,
+    private val verticalAxis: Int,
+    private val horizontalName: String,
+    private val verticalName: String
+) : View(context) {
+    private val backgroundPaint = Paint().apply { color = Color.rgb(48, 51, 56) }
+    private val minorGridPaint = Paint( Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(61, 65, 71); strokeWidth = 1f
+    }
+    private val majorGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(75, 80, 87); strokeWidth = 1f
+    }
+    private val xAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(185, 75, 70); strokeWidth = 1.6f
+    }
+    private val yAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(80, 145, 205); strokeWidth = 1.6f
+    }
+    private val geometryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(218, 202, 132); strokeWidth = 2f; style = Paint.Style.STROKE
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(190, 196, 204); textSize = 11f
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(25, 28, 32); strokeWidth = 1f; style = Paint.Style.STROKE
+    }
+    private var segments = FloatArray(0)
+    private var zoom = 0.45f
+    private var panX = 0f
+    private var panY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var geometryBounds: FloatArray? = null
+    private val scaleDetector = ScaleGestureDetector(context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val factor = detector.scaleFactor
+                val cx = width * 0.5f
+                val cy = height * 0.5f
+                panX = detector.focusX - cx - (detector.focusX - cx - panX) * factor
+                panY = detector.focusY - cy - (detector.focusY - cy - panY) * factor
+                zoom = (zoom * factor).coerceIn(0.015f, 8.0f)
+                invalidate()
+                return true
+            }
+        })
+
+    fun setWireframe(data: FloatArray) {
+        segments = data
+        fitGeometry()
+        invalidate()
+    }
+
+    private fun projected(value: FloatArray, point: Int, axis: Int): Float =
+        value[point * 3 + axis]
+
+    private fun fitGeometry() {
+        if (segments.isEmpty() || width <= 0 || height <= 0) return
+        var minH = Float.POSITIVE_INFINITY
+        var maxH = Float.NEGATIVE_INFINITY
+        var minV = Float.POSITIVE_INFINITY
+        var maxV = Float.NEGATIVE_INFINITY
+        var i = 0
+        while (i + 5 < segments.size) {
+            val h1 = segments[i + horizontalAxis]
+            val v1 = segments[i + verticalAxis]
+            val h2 = segments[i + 3 + horizontalAxis]
+            val v2 = segments[i + 3 + verticalAxis]
+            minH = min(minH, min(h1, h2)); maxH = max(maxH, max(h1, h2))
+            minV = min(minV, min(v1, v2)); maxV = max(maxV, max(v1, v2))
+            i += 6
+        }
+        if (!minH.isFinite() || !minV.isFinite()) return
+        val spanH = max(64f, maxH - minH)
+        val spanV = max(64f, maxV - minV)
+        zoom = min(width / spanH, height / spanV) * 0.78f
+        zoom = zoom.coerceIn(0.015f, 8.0f)
+        panX = -((minH + maxH) * 0.5f) * zoom
+        panY = ((minV + maxV) * 0.5f) * zoom
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (segments.isNotEmpty()) fitGeometry()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(backgroundPaint.color)
+        val cx = width * 0.5f + panX
+        val cy = height * 0.5f + panY
+        var gridStep = 16f
+        while (gridStep * zoom < 12f) gridStep *= 2f
+        while (gridStep * zoom > 96f) gridStep *= 0.5f
+        val leftWorld = (0f - cx) / zoom
+        val rightWorld = (width - cx) / zoom
+        val bottomWorld = (cy - height) / zoom
+        val topWorld = cy / zoom
+        var gx = floor(leftWorld / gridStep) * gridStep
+        while (gx <= rightWorld) {
+            val x = cx + gx * zoom
+            val major = (gx / (gridStep * 4f)).let { kotlin.math.abs(it - kotlin.math.round(it)) < 0.001f }
+            canvas.drawLine(x, 0f, x, height.toFloat(), if (major) majorGridPaint else minorGridPaint)
+            gx += gridStep
+        }
+        var gy = floor(bottomWorld / gridStep) * gridStep
+        while (gy <= topWorld) {
+            val y = cy - gy * zoom
+            val major = (gy / (gridStep * 4f)).let { kotlin.math.abs(it - kotlin.math.round(it)) < 0.001f }
+            canvas.drawLine(0f, y, width.toFloat(), y, if (major) majorGridPaint else minorGridPaint)
+            gy += gridStep
+        }
+        val axisH = cx
+        val axisV = cy
+        canvas.drawLine(axisH, 0f, axisH, height.toFloat(), xAxisPaint)
+        canvas.drawLine(0f, axisV, width.toFloat(), axisV, yAxisPaint)
+
+        var i = 0
+        while (i + 5 < segments.size) {
+            val x1 = cx + segments[i + horizontalAxis] * zoom
+            val y1 = cy - segments[i + verticalAxis] * zoom
+            val x2 = cx + segments[i + 3 + horizontalAxis] * zoom
+            val y2 = cy - segments[i + 3 + verticalAxis] * zoom
+            canvas.drawLine(x1, y1, x2, y2, geometryPaint)
+            i += 6
+        }
+        canvas.drawText("$horizontalName / $verticalName", 10f, height - 10f, textPaint)
+        canvas.drawRect(Rect(0, 0, width, height), borderPaint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastX = event.x; lastY = event.y
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                    panX += event.x - lastX
+                    panY += event.y - lastY
+                    invalidate()
+                }
+                lastX = event.x; lastY = event.y
+                return true
+            }
+            MotionEvent.ACTION_UP -> performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}
 
 class MainActivity : Activity() {
     private lateinit var surface: GLSurfaceView
     private lateinit var status: TextView
+    private lateinit var topView: Grid2DView
+    private lateinit var frontView: Grid2DView
+    private lateinit var sideView: Grid2DView
     private var previousX = 0f
     private var previousY = 0f
     private val wadFiles = ArrayList<ByteArray>()
@@ -33,24 +205,46 @@ class MainActivity : Activity() {
     external fun nativeDraw()
     external fun nativeRotate(dx: Float, dy: Float)
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
+    external fun nativeGetWireframe(): FloatArray
     external fun nativeRelease()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        window.statusBarColor = Color.rgb(35, 38, 43)
+        window.navigationBarColor = Color.rgb(28, 30, 34)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(38, 41, 46))
+        }
+        root.addView(buildToolbar(), LinearLayout.LayoutParams(-1, dp(48)))
+
+        val workspace = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        val leftTools = buildToolStrip()
+        workspace.addView(leftTools, LinearLayout.LayoutParams(dp(46), -1))
+
+        val viewportGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        topView = Grid2DView(this, 0, 1, "X", "Y")
+        frontView = Grid2DView(this, 0, 2, "X", "Z")
+        sideView = Grid2DView(this, 1, 2, "Y", "Z")
         surface = object : GLSurfaceView(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        previousX = event.x
-                        previousY = event.y
+                        previousX = event.x; previousY = event.y
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = event.x - previousX
                         val dy = event.y - previousY
-                        previousX = event.x
-                        previousY = event.y
+                        previousX = event.x; previousY = event.y
                         queueEvent { nativeRotate(dx, dy) }
                         return true
                     }
@@ -66,13 +260,13 @@ class MainActivity : Activity() {
                 if (error != null) {
                     runOnUiThread { showMessage(error) }
                 } else {
-                    // A recreated EGL context loses GPU resources; restore the active document.
                     val savedMap = loadedMapBytes
                     if (savedMap != null) {
                         val restoreError = nativeLoadMap(savedMap, loadedWadSnapshot)
-                        if (restoreError != null) runOnUiThread {
-                            status.text = "Restore failed: $restoreError"
-                        }
+                        if (restoreError == null) {
+                            val wireframe = nativeGetWireframe()
+                            runOnUiThread { setMapWireframe(wireframe) }
+                        } else runOnUiThread { status.text = "Restore failed: $restoreError" }
                     }
                 }
             }
@@ -84,41 +278,127 @@ class MainActivity : Activity() {
             }
         })
         surface.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        root.addView(surface, FrameLayout.LayoutParams(-1, -1))
 
-        val topPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(12, 10, 12, 10)
-            setBackgroundColor(0xCC0D1118.toInt())
+        topRow.addView(createPane("Top (X/Y)", topView), LinearLayout.LayoutParams(0, -1, 1f))
+        topRow.addView(createPane("3D Camera", surface), LinearLayout.LayoutParams(0, -1, 1f))
+        bottomRow.addView(createPane("Front (X/Z)", frontView), LinearLayout.LayoutParams(0, -1, 1f))
+        bottomRow.addView(createPane("Side (Y/Z)", sideView), LinearLayout.LayoutParams(0, -1, 1f))
+        viewportGrid.addView(topRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        viewportGrid.addView(bottomRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        workspace.addView(viewportGrid, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        status = TextView(this).apply {
+            text = "Ready  |  GoldSrc MAP editor  |  Drag: pan  ·  Pinch: zoom"
+            setTextColor(Color.rgb(210, 214, 220))
+            textSize = 11f
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            setBackgroundColor(Color.rgb(48, 52, 58))
+        }
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(25)))
+        setContentView(root)
+    }
+
+    private fun buildToolbar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            setBackgroundColor(Color.rgb(54, 58, 64))
         }
         val title = TextView(this).apply {
             text = "GOLDSRC STUDIO"
             setTextColor(Color.WHITE)
             textSize = 13f
-            letterSpacing = 0.08f
+            letterSpacing = 0.06f
+            setPadding(dp(5), 0, dp(12), 0)
         }
-        topPanel.addView(title)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val openMap = Button(this).apply {
-            text = "Open MAP"
-            setOnClickListener { chooseMap() }
+        bar.addView(title, LinearLayout.LayoutParams(-2, -1))
+        addToolbarButton(bar, "Open MAP") { chooseMap() }
+        addToolbarButton(bar, "Add WAD") { chooseWads() }
+        addToolbarButton(bar, "Fit 2D") {
+            topView.setWireframe(nativeWireframeCache)
+            frontView.setWireframe(nativeWireframeCache)
+            sideView.setWireframe(nativeWireframeCache)
         }
-        val addWad = Button(this).apply {
-            text = "Add WAD"
-            setOnClickListener { chooseWads() }
-        }
-        actions.addView(openMap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        actions.addView(addWad, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        topPanel.addView(actions)
-        status = TextView(this).apply {
-            text = "Select a GoldSrc .map file and its .wad texture archives"
-            setTextColor(0xFFE2E8F0.toInt())
+        val spacer = View(this)
+        bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+        val hint = TextView(this).apply {
+            text = "MAP / WAD Workspace"
+            setTextColor(Color.rgb(190, 196, 205))
             textSize = 11f
         }
-        topPanel.addView(status)
-        root.addView(topPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        setContentView(root)
+        bar.addView(hint)
+        return bar
     }
+
+    private var nativeWireframeCache = FloatArray(0)
+
+    private fun addToolbarButton(parent: LinearLayout, label: String, action: () -> Unit) {
+        val button = Button(this).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            minHeight = dp(38)
+            minimumHeight = dp(38)
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { action() }
+        }
+        parent.addView(button, LinearLayout.LayoutParams(-2, -1).apply {
+            setMargins(dp(3), 0, dp(3), 0)
+        })
+    }
+
+    private fun buildToolStrip(): View {
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), dp(3), dp(2))
+            setBackgroundColor(Color.rgb(43, 46, 51))
+        }
+        val tools = listOf("SEL", "CAM", "ENT", "BRH", "TEX")
+        tools.forEachIndexed { index, label ->
+            val button = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 10f
+                setTextColor(if (index == 0) Color.WHITE else Color.rgb(190, 196, 204))
+                setBackgroundColor(if (index == 0) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
+                isClickable = false
+            }
+            strip.addView(button, LinearLayout.LayoutParams(-1, dp(42)).apply {
+                bottomMargin = dp(3)
+            })
+        }
+        return strip
+    }
+
+    private fun createPane(label: String, content: View): View {
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(23, 26, 30))
+            setPadding(dp(1), dp(1), dp(1), dp(1))
+        }
+        frame.addView(content, FrameLayout.LayoutParams(-1, -1))
+        val caption = TextView(this).apply {
+            text = label
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), 0, dp(7), 0)
+            setBackgroundColor(0xCC24282E.toInt())
+        }
+        frame.addView(caption, FrameLayout.LayoutParams(-2, dp(22), Gravity.TOP or Gravity.START))
+        return frame
+    }
+
+    private fun setMapWireframe(data: FloatArray) {
+        nativeWireframeCache = data
+        topView.setWireframe(data)
+        frontView.setWireframe(data)
+        sideView.setWireframe(data)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun chooseMap() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -152,21 +432,24 @@ class MainActivity : Activity() {
                         wadFiles.add(stream.readBytes())
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
-                status.text = "Loaded ${wadFiles.size} WAD archive(s). Now open a MAP file."
+                status.text = "Loaded ${wadFiles.size} WAD archive(s)."
             } else if (requestCode == requestMap) {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Cannot read selected MAP")
-                status.text = "Loading MAP..."
+                status.text = "Loading MAP and rebuilding all four views..."
                 val wadArray = wadFiles.toTypedArray()
                 loadedMapBytes = bytes
                 loadedWadSnapshot = wadArray
                 surface.queueEvent {
                     val error = nativeLoadMap(bytes, wadArray)
-                    runOnUiThread {
-                        if (error == null) status.text = "MAP loaded · ${wadArray.size} WAD archive(s)"
-                        else status.text = "Load failed: $error"
-                    }
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread {
+                            setMapWireframe(wireframe)
+                            status.text = "MAP loaded  |  ${wadArray.size} WAD archive(s)  |  3 orthographic views + 3D"
+                        }
+                    } else runOnUiThread { status.text = "Load failed: $error" }
                 }
             }
         } catch (error: Exception) {
