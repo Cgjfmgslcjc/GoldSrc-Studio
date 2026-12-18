@@ -3,6 +3,7 @@
 #include "goldsrc/map.hpp"
 #include "goldsrc/material.hpp"
 #include "goldsrc/renderer.hpp"
+#include "goldsrc/viewport.hpp"
 
 #include <jni.h>
 #include <algorithm>
