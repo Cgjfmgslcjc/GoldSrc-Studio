@@ -1,26 +1,36 @@
 package com.goldsrcstudio
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.MotionEvent
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Toast
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 class MainActivity : Activity() {
     private lateinit var surface: GLSurfaceView
+    private lateinit var status: TextView
     private var previousX = 0f
     private var previousY = 0f
+    private val wadFiles = ArrayList<ByteArray>()
+    private val requestMap = 1001
+    private val requestWad = 1002
 
     external fun nativeInitialize(): String?
     external fun nativeResize(width: Int, height: Int)
     external fun nativeDraw()
     external fun nativeRotate(dx: Float, dy: Float)
+    external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeRelease()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,9 +61,7 @@ class MainActivity : Activity() {
         surface.setRenderer(object : GLSurfaceView.Renderer {
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 val error = nativeInitialize()
-                if (error != null) runOnUiThread {
-                    Toast.makeText(this@MainActivity, error, Toast.LENGTH_LONG).show()
-                }
+                if (error != null) runOnUiThread { showMessage(error) }
             }
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
                 nativeResize(width, height)
@@ -65,26 +73,94 @@ class MainActivity : Activity() {
         surface.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
 
+        val topPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 10, 12, 10)
+            setBackgroundColor(0xCC0D1118.toInt())
+        }
         val title = TextView(this).apply {
-            text = "GOLDSRC STUDIO  ·  VIEWPORT PREVIEW"
+            text = "GOLDSRC STUDIO"
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 13f
             letterSpacing = 0.08f
-            setPadding(18, 16, 18, 16)
-            setBackgroundColor(0x990D1118.toInt())
         }
-        root.addView(title, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
-        val hint = TextView(this).apply {
-            text = "Drag to orbit camera"
+        topPanel.addView(title)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val openMap = Button(this).apply {
+            text = "Open MAP"
+            setOnClickListener { chooseMap() }
+        }
+        val addWad = Button(this).apply {
+            text = "Add WAD"
+            setOnClickListener { chooseWads() }
+        }
+        actions.addView(openMap, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(addWad, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topPanel.addView(actions)
+        status = TextView(this).apply {
+            text = "Select a GoldSrc .map file and its .wad texture archives"
             setTextColor(0xFFE2E8F0.toInt())
-            textSize = 12f
-            setPadding(14, 9, 14, 9)
-            setBackgroundColor(0x990D1118.toInt())
+            textSize = 11f
         }
-        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = 28
-        })
+        topPanel.addView(status)
+        root.addView(topPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         setContentView(root)
+    }
+
+    private fun chooseMap() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, requestMap)
+    }
+
+    private fun chooseWads() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startActivityForResult(intent, requestWad)
+    }
+
+    @Deprecated("Use of legacy activity result callback for broad Android compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        try {
+            if (requestCode == requestWad) {
+                val selected = ArrayList<Uri>()
+                data.clipData?.let { clip ->
+                    for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
+                } ?: data.data?.let { selected.add(it) }
+                for (uri in selected) {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        wadFiles.add(stream.readBytes())
+                    } ?: throw IllegalStateException("Cannot read selected WAD")
+                }
+                status.text = "Loaded ${wadFiles.size} WAD archive(s). Now open a MAP file."
+            } else if (requestCode == requestMap) {
+                val uri = data.data ?: return
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Cannot read selected MAP")
+                status.text = "Loading MAP..."
+                val wadArray = wadFiles.toTypedArray()
+                surface.queueEvent {
+                    val error = nativeLoadMap(bytes, wadArray)
+                    runOnUiThread {
+                        if (error == null) status.text = "MAP loaded · ${wadArray.size} WAD archive(s)"
+                        else status.text = "Load failed: $error"
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            showMessage(error.message ?: "File access failed")
+        }
+    }
+
+    private fun showMessage(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     override fun onPause() {
