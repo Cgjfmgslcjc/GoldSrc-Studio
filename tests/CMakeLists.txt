@@ -32,3 +32,10 @@ add_executable(goldsrc_material_tests
 
 target_link_libraries(goldsrc_material_tests PRIVATE goldsrc_material)
 add_test(NAME goldsrc_material_tests COMMAND goldsrc_material_tests)
+
+add_executable(goldsrc_renderer_tests
+    renderer_tests.cpp
+)
+
+target_link_libraries(goldsrc_renderer_tests PRIVATE goldsrc_renderer)
+add_test(NAME goldsrc_renderer_tests COMMAND goldsrc_renderer_tests)
