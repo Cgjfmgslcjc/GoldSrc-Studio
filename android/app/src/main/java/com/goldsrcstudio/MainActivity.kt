@@ -23,6 +23,8 @@ class MainActivity : Activity() {
     private var previousX = 0f
     private var previousY = 0f
     private val wadFiles = ArrayList<ByteArray>()
+    private var loadedMapBytes: ByteArray? = null
+    private var loadedWadSnapshot: Array<ByteArray> = emptyArray()
     private val requestMap = 1001
     private val requestWad = 1002
 
@@ -61,7 +63,18 @@ class MainActivity : Activity() {
         surface.setRenderer(object : GLSurfaceView.Renderer {
             override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                 val error = nativeInitialize()
-                if (error != null) runOnUiThread { showMessage(error) }
+                if (error != null) {
+                    runOnUiThread { showMessage(error) }
+                } else {
+                    // A recreated EGL context loses GPU resources; restore the active document.
+                    val savedMap = loadedMapBytes
+                    if (savedMap != null) {
+                        val restoreError = nativeLoadMap(savedMap, loadedWadSnapshot)
+                        if (restoreError != null) runOnUiThread {
+                            status.text = "Restore failed: $restoreError"
+                        }
+                    }
+                }
             }
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
                 nativeResize(width, height)
@@ -146,6 +159,8 @@ class MainActivity : Activity() {
                     ?: throw IllegalStateException("Cannot read selected MAP")
                 status.text = "Loading MAP..."
                 val wadArray = wadFiles.toTypedArray()
+                loadedMapBytes = bytes
+                loadedWadSnapshot = wadArray
                 surface.queueEvent {
                     val error = nativeLoadMap(bytes, wadArray)
                     runOnUiThread {
