@@ -7,6 +7,7 @@ add_subdirectory(core/bsp)
 add_subdirectory(core/map)
 add_subdirectory(core/wad)
 add_subdirectory(core/geometry)
+add_subdirectory(core/material)
 
 if(GOLDSRC_STUDIO_BUILD_TESTS)
     enable_testing()
