@@ -208,7 +208,7 @@ bool Archive::decode_texture(std::size_t entry_index, Texture& out,
     return true;
 }
 
-std::size_t Archive::find_texture(const std::string& name) const noexcept {
+std::size_t Archive::find_texture(const std::string& name) const {
     const std::string wanted = lower_ascii(name);
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         if (entries_[i].is_mip_texture() && lower_ascii(entries_[i].name) == wanted) return i;
