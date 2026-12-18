@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace goldsrc::renderer {
@@ -102,6 +103,8 @@ bool build_map_mesh(const map::Document& document,
                     const material::Library& materials,
                     Mesh& out, Error* error, float geometry_epsilon) {
     Mesh built;
+    // A WAD entry is decoded once even when many MAP faces reference it.
+    std::map<std::pair<std::size_t, std::size_t>, std::size_t> texture_cache;
     for (std::size_t entity_index = 0; entity_index < document.entities.size(); ++entity_index) {
         const map::Entity& entity = document.entities[entity_index];
         for (std::size_t brush_index = 0; brush_index < entity.brushes.size(); ++brush_index) {
@@ -141,27 +144,38 @@ bool build_map_mesh(const map::Document& document,
                 face.entity_index = entity_index;
                 face.brush_index = brush_index;
                 face.face_index = face_index;
+                if (built.indices.size() > std::numeric_limits<std::uint32_t>::max()) {
+                    set_error(error, "render mesh exceeds 32-bit index offsets");
+                    return false;
+                }
                 face.first_index = static_cast<std::uint32_t>(built.indices.size());
 
                 material::TextureLocation location;
                 if (materials.find_texture(polygon.texture, location)) {
-                    wad::Texture decoded;
-                    material::Error material_error;
-                    if (!materials.decode_texture(location, decoded, &material_error)) {
-                        set_error(error, "failed to decode texture '" + polygon.texture +
-                                         "': " + material_error.message);
-                        return false;
+                    const auto key = std::make_pair(location.archive_index, location.entry_index);
+                    const auto cached = texture_cache.find(key);
+                    if (cached != texture_cache.end()) {
+                        face.texture_index = cached->second;
+                    } else {
+                        wad::Texture decoded;
+                        material::Error material_error;
+                        if (!materials.decode_texture(location, decoded, &material_error)) {
+                            set_error(error, "failed to decode texture '" + polygon.texture +
+                                             "': " + material_error.message);
+                            return false;
+                        }
+                        RenderTexture render_texture;
+                        std::string texture_error;
+                        if (!decode_render_texture(decoded, render_texture, texture_error)) {
+                            set_error(error, "invalid texture '" + polygon.texture +
+                                             "': " + texture_error);
+                            return false;
+                        }
+                        face.texture_index = built.textures.size();
+                        built.textures.push_back(std::move(render_texture));
+                        texture_cache.emplace(key, face.texture_index);
                     }
-                    RenderTexture render_texture;
-                    std::string texture_error;
-                    if (!decode_render_texture(decoded, render_texture, texture_error)) {
-                        set_error(error, "invalid texture '" + polygon.texture +
-                                         "': " + texture_error);
-                        return false;
-                    }
-                    face.texture_index = built.textures.size();
                     face.texture_found = true;
-                    built.textures.push_back(std::move(render_texture));
                 }
 
                 if (polygon_points.size() >
@@ -176,13 +190,19 @@ bool build_map_mesh(const map::Document& document,
                     const map::Face& source_face = brush.faces[face_index];
                     built.vertices.push_back({point, normal, project_uv(source_face, point, normal)});
                 }
+                const std::size_t triangle_index_count = (polygon_points.size() - 2) * 3;
+                if (triangle_index_count >
+                    static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()) -
+                    built.indices.size()) {
+                    set_error(error, "render mesh exceeds 32-bit index count");
+                    return false;
+                }
                 for (std::uint32_t i = 1; i + 1 < polygon_points.size(); ++i) {
                     built.indices.push_back(first_vertex);
                     built.indices.push_back(first_vertex + i);
                     built.indices.push_back(first_vertex + i + 1);
                 }
-                face.index_count = static_cast<std::uint32_t>(built.indices.size()) -
-                                   face.first_index;
+                face.index_count = static_cast<std::uint32_t>(triangle_index_count);
                 built.faces.push_back(std::move(face));
             }
         }
