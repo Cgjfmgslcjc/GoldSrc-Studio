@@ -33,7 +33,7 @@ GoldSrc BSP is the common map format. Xash3D is treated as a compatible runtime 
 - `core/wad` — WAD3 archive parsing, miptex decoding and indexed palette extraction (initial implementation committed).
 - `core/model` — MDL parsing and model data structures.
 - `core/smd` — SMD import/export.
-- `core/geometry` — mesh and brush geometry operations.
+- `core/geometry` — convex Brush plane intersection, vertex reconstruction and outward polygon winding (initial implementation committed).
 - `compiler` — map and model compilation adapters.
 - `renderer` — shared 3D viewport and selection/picking.
 - `android` — Android application and touch-first workspace.
@@ -44,8 +44,8 @@ The first source-level audit of Hammer/Sledge, Hammertime, MilkShape-compatible 
 
 ## Initial milestone
 
-The BSP30 header/lump parser and entity-lump editing API are present. The MAP core parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments. The WAD3 core reads archive directories and decodes embedded miptex base images plus RGB palettes. Both modules have synthetic fixture and malformed-input tests. This is a file-core foundation, not yet a functional map editor. Next: texture preview integration and brush geometry, then the Android viewport.
+The BSP30 header/lump parser and entity-lump editing API are present. The MAP core parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments. The WAD3 core reads archive directories and decodes embedded miptex base images plus RGB palettes. The MAP and WAD3 modules have synthetic fixture and malformed-input tests. The geometry module reconstructs convex brushes from face planes and normalizes polygon winding. All three modules build and pass their GitHub Actions tests (run #25). This is still a file-core foundation, not yet a functional map editor. Next: connect WAD textures to MAP faces, then build the Android viewport and editing interactions.
 
 ## Status
 
-Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, model editor or APK is available yet. A Linux GitHub Actions CMake/CTest workflow is active. The expanded BSP + MAP + WAD3 build and all registered tests passed in GitHub Actions (run #11).
+Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, model editor or APK is available yet. A Linux GitHub Actions CMake/CTest workflow is active. The expanded BSP + MAP + WAD3 + geometry build and all registered tests passed in GitHub Actions (run #25).
