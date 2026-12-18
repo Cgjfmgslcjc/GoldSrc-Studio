@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -103,9 +104,34 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
 
     g_materials = std::move(materials);
-    g_camera.position = {220.0f, -220.0f, 180.0f};
-    g_camera.target = {0.0f, 0.0f, 0.0f};
+
+    if (mesh.vertices.empty()) return env->NewStringUTF("MAP contains no renderable brush geometry");
+    goldsrc::map::Vec3 minimum = mesh.vertices.front().position;
+    goldsrc::map::Vec3 maximum = minimum;
+    for (const auto& vertex : mesh.vertices) {
+        minimum.x = std::min(minimum.x, vertex.position.x);
+        minimum.y = std::min(minimum.y, vertex.position.y);
+        minimum.z = std::min(minimum.z, vertex.position.z);
+        maximum.x = std::max(maximum.x, vertex.position.x);
+        maximum.y = std::max(maximum.y, vertex.position.y);
+        maximum.z = std::max(maximum.z, vertex.position.z);
+    }
+    const goldsrc::renderer::Vec3 center{
+        (minimum.x + maximum.x) * 0.5f,
+        (minimum.y + maximum.y) * 0.5f,
+        (minimum.z + maximum.z) * 0.5f
+    };
+    const float dx = maximum.x - minimum.x;
+    const float dy = maximum.y - minimum.y;
+    const float dz = maximum.z - minimum.z;
+    const float radius = std::max(64.0f, std::sqrt(dx*dx + dy*dy + dz*dz) * 0.5f);
+    g_camera.target = center;
+    g_camera.position = {center.x + radius * 1.8f,
+                         center.y - radius * 1.8f,
+                         center.z + radius * 1.35f};
     g_camera.up = {0.0f, 0.0f, 1.0f};
+    g_camera.near_clip = std::max(0.1f, radius / 1000.0f);
+    g_camera.far_clip = std::max(8192.0f, radius * 12.0f);
     return nullptr;
 }
 
