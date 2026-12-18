@@ -5,6 +5,7 @@
 #include "goldsrc/map.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -41,7 +42,7 @@ struct RenderFace {
     std::size_t entity_index = 0;
     std::size_t brush_index = 0;
     std::size_t face_index = 0;
-    std::size_t texture_index = 0;
+    std::size_t texture_index = std::numeric_limits<std::size_t>::max();
     bool texture_found = false;
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
