@@ -1,0 +1,56 @@
+# Architecture and implementation plan
+
+## 1. Layer boundaries
+
+### Format/core layer
+Portable C++ libraries should own binary format parsing, validation, editing models and serialization. They must not depend on Android UI or Xash3D.
+
+### Android application layer
+Kotlin owns project navigation, file access, touch gestures, panels, tool state, undo/redo presentation and lifecycle integration. Native code is exposed through a narrow JNI boundary only where profiling or shared C++ implementation justifies it.
+
+### Rendering layer
+A shared 3D viewport renders map geometry and model meshes. It should expose selection, ray picking, transform gizmos, camera controls and material previews without owning file-format logic.
+
+### Compiler adapters
+Map and model compilation should initially wrap compatible existing tools where licensing and Android build feasibility permit. Reimplement only where necessary, with deterministic inputs/outputs and captured diagnostics.
+
+### Runtime preview
+Xash3D is optional. It loads exported assets for preview/testing; it is not required to parse or edit BSP, MAP, MDL or SMD files.
+
+## 2. BSP editing strategy
+
+Support two distinct workflows:
+
+1. **Surgical BSP editing:** modify selected lumps (initially entities) while retaining untouched lump byte ranges and metadata wherever valid.
+2. **Structural map editing:** reconstruct editable geometry and entities from BSP data, edit them, then rebuild the affected BSP structures through a compiler pipeline.
+
+A BSP does not preserve every piece of the original MAP authoring data. Therefore, BSP-to-MAP conversion cannot promise exact recovery of the original brush construction or all original texture alignment intent.
+
+The first implementation must identify and validate the BSP version and lump directory, check offsets/lengths against file bounds, and reject malformed or overlapping structures safely. Entity-lump editing is the first write feature because it can be isolated from geometry rebuilding.
+
+## 3. Suggested implementation sequence
+
+1. Repository bootstrap, format references and test fixtures.
+2. BSP header/lump parser with bounds checks and round-trip tests.
+3. Entity lump parser/editor/serializer, preserving unrelated lumps.
+4. BSP inspection UI and entity property editor.
+5. WAD reader and texture browser.
+6. MAP parser/serializer and brush geometry model.
+7. Shared viewport, selection and brush editing.
+8. Compiler integration and map validation.
+9. MDL reader, SMD import/export and QC pipeline.
+10. Mesh/UV/skeleton/animation editing.
+11. Xash3D preview integration and device-level testing.
+
+## 4. Testing requirements
+
+- Unit tests for valid and malformed headers/lump ranges.
+- Golden-file tests using legally distributable sample maps.
+- Round-trip tests that compare untouched lump bytes.
+- Entity edits tested for correct parsing, escaping, serialization and engine loading.
+- Regression fixtures for BSP variants encountered in supported GoldSrc-compatible games.
+- No proprietary game assets should be committed without permission; tests may use generated fixtures or user-provided local files.
+
+## 5. Licensing and reverse engineering
+
+Analyze observable functionality and file compatibility, and use public documentation or legally available source code where possible. Do not copy proprietary implementation code or redistribute decompiled binaries. Keep third-party components and their licenses documented.
