@@ -68,6 +68,7 @@ int main() {
     assert(!Document::parse("{ \"classname\" }", invalid, &error));
     assert(!Document::parse("{ { (0 0 0) (1 0 0) (0 1 0) TEX 0 0 0 0 1 } }", invalid, &error));
     assert(!Document::parse("{ { (0 0 0) (1 0 0) (0 1 0) TEX [ 1 0 0 ] [ 0 1 0 0 ] 0 1 1 } }", invalid, &error));
+    assert(!Document::parse("/* unterminated", invalid, &error));
 
     std::cout << "MAP tests passed\n";
     return 0;
