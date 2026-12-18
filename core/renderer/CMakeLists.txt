@@ -1,5 +1,6 @@
 add_library(goldsrc_renderer STATIC
     src/renderer.cpp
+    src/viewport.cpp
 )
 
 target_include_directories(goldsrc_renderer PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
