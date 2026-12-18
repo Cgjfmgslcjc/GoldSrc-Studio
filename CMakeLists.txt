@@ -4,6 +4,7 @@ project(GoldSrcStudioCore VERSION 0.1.0 LANGUAGES CXX)
 option(GOLDSRC_STUDIO_BUILD_TESTS "Build core unit tests" ON)
 
 add_subdirectory(core/bsp)
+add_subdirectory(core/map)
 
 if(GOLDSRC_STUDIO_BUILD_TESTS)
     enable_testing()
