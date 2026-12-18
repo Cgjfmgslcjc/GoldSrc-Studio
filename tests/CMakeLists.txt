@@ -18,3 +18,10 @@ add_executable(goldsrc_wad_tests
 
 target_link_libraries(goldsrc_wad_tests PRIVATE goldsrc_wad)
 add_test(NAME goldsrc_wad_tests COMMAND goldsrc_wad_tests)
+
+add_executable(goldsrc_geometry_tests
+    geometry_tests.cpp
+)
+
+target_link_libraries(goldsrc_geometry_tests PRIVATE goldsrc_geometry)
+add_test(NAME goldsrc_geometry_tests COMMAND goldsrc_geometry_tests)
