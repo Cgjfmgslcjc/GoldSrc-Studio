@@ -6,6 +6,7 @@ option(GOLDSRC_STUDIO_BUILD_TESTS "Build core unit tests" ON)
 add_subdirectory(core/bsp)
 add_subdirectory(core/map)
 add_subdirectory(core/wad)
+add_subdirectory(core/geometry)
 
 if(GOLDSRC_STUDIO_BUILD_TESTS)
     enable_testing()
