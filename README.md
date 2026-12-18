@@ -29,7 +29,7 @@ GoldSrc BSP is the common map format. Xash3D is treated as a compatible runtime 
 ## Planned modules
 
 - `core/bsp` — BSP versions, lump directory, parsing, validation and serialization.
-- `core/map` — MAP parsing, brush/face/entity representation and serialization.
+- `core/map` — legacy and Valve 220 MAP parsing, brush/face/entity representation and serialization (initial implementation committed).
 - `core/wad` — WAD texture archives and texture metadata.
 - `core/model` — MDL parsing and model data structures.
 - `core/smd` — SMD import/export.
@@ -44,8 +44,8 @@ The first source-level audit of Hammer/Sledge, Hammertime, MilkShape-compatible 
 
 ## Initial milestone
 
-The BSP30 header/lump parser, entity-lump editing API, safe serialization and initial synthetic tests are present. This is a file-core foundation, not yet a functional map editor. The next authoring milestone is MAP parsing/serialization plus WAD3 texture reading, followed by brush geometry and the Android viewport.
+The BSP30 header/lump parser and entity-lump editing API are present. The first MAP core now parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments, with synthetic round-trip and malformed-input tests. This is a file-core foundation, not yet a functional map editor. Next: WAD3 texture reading, then brush geometry and the Android viewport.
 
 ## Status
 
-Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, MAP editor, model editor or APK is available yet. The existing C++ tests have not yet been run in a verified build environment.
+Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. No Android UI, interactive viewport, model editor or APK is available yet. A Linux GitHub Actions CMake/CTest workflow has been added; its first run has not yet appeared, so test execution is not yet confirmed.
