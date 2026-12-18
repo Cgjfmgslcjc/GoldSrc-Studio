@@ -40,7 +40,6 @@ struct BuildResult {
     BrushMesh mesh;
     std::size_t score = 0;
     bool valid = false;
-    bool inside_is_negative = true;
 };
 
 void set_error(Error* error, const std::string& message) {
@@ -67,7 +66,6 @@ BuildResult build_with_orientation(const std::vector<Plane>& planes,
                                    const map::Brush& brush,
                                    double epsilon, bool inside_is_negative) {
     BuildResult result;
-    result.inside_is_negative = inside_is_negative;
     std::vector<std::vector<DVec3>> face_points(planes.size());
     std::vector<DVec3> unique_vertices;
 
