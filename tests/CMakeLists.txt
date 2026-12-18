@@ -4,3 +4,10 @@ add_executable(goldsrc_bsp_tests
 
 target_link_libraries(goldsrc_bsp_tests PRIVATE goldsrc_bsp)
 add_test(NAME goldsrc_bsp_tests COMMAND goldsrc_bsp_tests)
+
+add_executable(goldsrc_map_tests
+    map_tests.cpp
+)
+
+target_link_libraries(goldsrc_map_tests PRIVATE goldsrc_map)
+add_test(NAME goldsrc_map_tests COMMAND goldsrc_map_tests)
