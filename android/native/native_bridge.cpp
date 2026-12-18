@@ -1,6 +1,8 @@
 #include "gles_viewport.hpp"
 
 #include <jni.h>
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
