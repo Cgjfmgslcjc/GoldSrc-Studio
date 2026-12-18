@@ -20,7 +20,7 @@ goldsrc::material::Library g_materials;
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
     Mesh mesh;
-    const map::Vec3 positions[] = {
+    const goldsrc::map::Vec3 positions[] = {
         {-48,-48,-48},{48,-48,-48},{48,48,-48},{-48,48,-48},
         {-48,-48,48},{48,-48,48},{48,48,48},{-48,48,48}
     };
