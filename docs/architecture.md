@@ -35,13 +35,14 @@ The first implementation must identify and validate the BSP version and lump dir
 3. Entity lump parser/editor/serializer, preserving unrelated lumps.
 4. MAP parser/serializer with legacy and Valve 220 texture projection support. (Initial core implementation is now committed.)
 5. WAD3 reader, miptex/palette decoding and texture browser. (Initial archive reader and indexed texture decoder are now committed.)
-6. Brush geometry reconstruction, validation and editing operations.
-7. BSP inspection UI and entity property editor.
-8. Shared viewport, selection and brush editing.
-9. Compiler integration and map validation.
-10. MDL reader, SMD import/export and QC pipeline.
-11. Mesh/UV/skeleton/animation editing.
-12. Xash3D preview integration and device-level testing.
+6. Convex brush geometry reconstruction from face planes. (Initial intersection and outward-winding implementation is now committed.)
+7. WAD texture-to-material binding and MAP texture preview.
+8. BSP inspection UI and entity property editor.
+9. Shared viewport, selection and brush editing.
+10. Compiler integration and map validation.
+11. MDL reader, SMD import/export and QC pipeline.
+12. Mesh/UV/skeleton/animation editing.
+13. Xash3D preview integration and device-level testing.
 
 ## 4. Testing requirements
 
@@ -49,6 +50,7 @@ The first implementation must identify and validate the BSP version and lump dir
 - Golden-file tests using legally distributable sample maps.
 - MAP parser tests for legacy and Valve 220 face syntax, property escaping, serialization round trips, invalid scales and malformed comments.
 - WAD3 tests for directory bounds, mip-level ranges, palette decoding and invalid palette data.
+- Convex brush geometry tests for a cube, reversed input plane winding, face vertex counts and degenerate planes.
 - Round-trip tests that compare untouched lump bytes.
 - Entity edits tested for correct parsing, escaping, serialization and engine loading.
 - Regression fixtures for BSP variants encountered in supported GoldSrc-compatible games.
