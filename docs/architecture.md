@@ -36,7 +36,7 @@ The first implementation must identify and validate the BSP version and lump dir
 4. MAP parser/serializer with legacy and Valve 220 texture projection support. (Initial core implementation is now committed.)
 5. WAD3 reader, miptex/palette decoding and texture browser. (Initial archive reader and indexed texture decoder are now committed.)
 6. Convex brush geometry reconstruction from face planes. (Initial intersection and outward-winding implementation is now committed.)
-7. WAD texture-to-material binding and MAP texture preview.
+7. WAD texture-to-material binding and MAP texture preview. (Core archive mounting, override resolution and per-face binding are now implemented; renderer preview remains pending.)
 8. BSP inspection UI and entity property editor.
 9. Shared viewport, selection and brush editing.
 10. Compiler integration and map validation.
@@ -50,6 +50,7 @@ The first implementation must identify and validate the BSP version and lump dir
 - Golden-file tests using legally distributable sample maps.
 - MAP parser tests for legacy and Valve 220 face syntax, property escaping, serialization round trips, invalid scales and malformed comments.
 - WAD3 tests for directory bounds, mip-level ranges, palette decoding and invalid palette data.
+- Material tests for multiple WAD precedence, case-insensitive lookup, missing textures, MAP face bindings and invalid archive handling.
 - Convex brush geometry tests for a cube, reversed input plane winding, face vertex counts and degenerate planes.
 - Round-trip tests that compare untouched lump bytes.
 - Entity edits tested for correct parsing, escaping, serialization and engine loading.
