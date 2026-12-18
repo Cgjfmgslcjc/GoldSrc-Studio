@@ -46,3 +46,9 @@ add_executable(goldsrc_viewport_tests
 
 target_link_libraries(goldsrc_viewport_tests PRIVATE goldsrc_renderer)
 add_test(NAME goldsrc_viewport_tests COMMAND goldsrc_viewport_tests)
+
+add_executable(goldsrc_bsp_decompiler_tests
+    bsp_decompiler_tests.cpp
+)
+target_link_libraries(goldsrc_bsp_decompiler_tests PRIVATE goldsrc_renderer)
+add_test(NAME goldsrc_bsp_decompiler_tests COMMAND goldsrc_bsp_decompiler_tests)
