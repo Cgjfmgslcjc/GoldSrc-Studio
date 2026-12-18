@@ -33,19 +33,21 @@ The first implementation must identify and validate the BSP version and lump dir
 1. Repository bootstrap, format references and test fixtures.
 2. BSP header/lump parser with bounds checks and round-trip tests.
 3. Entity lump parser/editor/serializer, preserving unrelated lumps.
-4. BSP inspection UI and entity property editor.
-5. WAD reader and texture browser.
-6. MAP parser/serializer and brush geometry model.
-7. Shared viewport, selection and brush editing.
-8. Compiler integration and map validation.
-9. MDL reader, SMD import/export and QC pipeline.
-10. Mesh/UV/skeleton/animation editing.
-11. Xash3D preview integration and device-level testing.
+4. MAP parser/serializer with legacy and Valve 220 texture projection support. (Initial core implementation is now committed.)
+5. WAD3 reader, miptex/palette decoding and texture browser.
+6. Brush geometry reconstruction, validation and editing operations.
+7. BSP inspection UI and entity property editor.
+8. Shared viewport, selection and brush editing.
+9. Compiler integration and map validation.
+10. MDL reader, SMD import/export and QC pipeline.
+11. Mesh/UV/skeleton/animation editing.
+12. Xash3D preview integration and device-level testing.
 
 ## 4. Testing requirements
 
 - Unit tests for valid and malformed headers/lump ranges.
 - Golden-file tests using legally distributable sample maps.
+- MAP parser tests for legacy and Valve 220 face syntax, property escaping, serialization round trips, invalid scales and malformed comments.
 - Round-trip tests that compare untouched lump bytes.
 - Entity edits tested for correct parsing, escaping, serialization and engine loading.
 - Regression fixtures for BSP variants encountered in supported GoldSrc-compatible games.
