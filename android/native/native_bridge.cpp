@@ -524,21 +524,26 @@ Java_com_goldsrcstudio_MainActivity_nativeSerializeMap(JNIEnv* env,jobject) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeZoom(JNIEnv*,jobject,jfloat factor) {
-    if(!std::isfinite(factor)||factor<=0) return;
+    if(!std::isfinite(factor)||factor<=0.0f) return;
     const float dx=g_camera.target.x-g_camera.position.x;
     const float dy=g_camera.target.y-g_camera.position.y;
     const float dz=g_camera.target.z-g_camera.position.z;
     const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-    if(distance<1e-4f) return;
+    if(!std::isfinite(distance)||distance<1e-4f) return;
 
-    // Pinch-in advances along the current view direction; pinch-out backs up.
-    const float next_distance=std::max(8.0f,std::min(65536.0f,distance/factor));
-    const float travel=distance-next_distance;
-    g_camera.position.x += (dx/distance)*travel;
-    g_camera.position.y += (dy/distance)*travel;
-    g_camera.position.z += (dz/distance)*travel;
-    g_camera.near_clip=std::max(.05f,next_distance/2000.0f);
-    g_camera.far_clip=std::max(8192.0f,next_distance*16.0f);
+    // Free-fly translation: move the eye and its look target together.
+    // Unlike zoom, this does not alter or clamp the eye-to-target distance.
+    // A logarithmic scale delta makes pinch movement proportional and smooth.
+    const float travel=std::max(-4096.0f,std::min(4096.0f,std::log(factor)*512.0f));
+    const float mx=(dx/distance)*travel;
+    const float my=(dy/distance)*travel;
+    const float mz=(dz/distance)*travel;
+    g_camera.position.x += mx;
+    g_camera.position.y += my;
+    g_camera.position.z += mz;
+    g_camera.target.x += mx;
+    g_camera.target.y += my;
+    g_camera.target.z += mz;
 }
 
 extern "C" JNIEXPORT void JNICALL
