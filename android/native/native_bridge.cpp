@@ -152,23 +152,6 @@ void refresh_selection_wireframe() {
         g_selected_wireframe.insert(g_selected_wireframe.end(), part.begin(), part.end());
     }
 }
-void select_brushes_from_clipboard() {
-    g_selected_brushes.clear();
-    for (const auto& item : g_brush_clipboard) {
-        if (item.first >= g_document.entities.size()) continue;
-        auto& brushes = g_document.entities[item.first].brushes;
-        if (brushes.empty()) continue;
-        g_selected_brushes.emplace_back(item.first, brushes.size() - 1);
-    }
-    if (g_selected_brushes.empty()) clear_brush_selection();
-    else {
-        g_selected_entity = g_selected_brushes.back().first;
-        g_selected_brush = g_selected_brushes.back().second;
-        g_selected_face = std::numeric_limits<std::size_t>::max();
-        refresh_selection_wireframe();
-    }
-}
-
 void clear_brush_selection() {
     g_selected_brushes.clear();
     g_selected_entity = g_selected_brush = g_selected_face = std::numeric_limits<std::size_t>::max();
