@@ -49,6 +49,7 @@ private class Grid2DView(
     private val onPick: (Float, Float) -> Unit,
     private val onPlaceEntity: (Int, Float, Float) -> Unit,
     private val onMoveSelected: (Int, Float, Float, Boolean) -> Unit,
+    private val onMoveSelectedVertex: (Int, Float, Float, Float, Float, Float, Boolean) -> Unit,
     private val onCreateBrush: (Int, Float, Float, Float, Float) -> Unit
 ) : View(context) {
     private val backgroundPaint = Paint().apply { color = Color.rgb(48, 51, 56) }
@@ -80,6 +81,8 @@ private class Grid2DView(
     private var gridLineBuffer = FloatArray(512)
     private var gridFloatCount = 0
     private val selectedPaint = Paint().apply { color = Color.rgb(255, 190, 65); strokeWidth = 3f; style = Paint.Style.STROKE }
+    private val vertexPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 220, 115); style = Paint.Style.FILL }
+    private val vertexBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(35, 38, 43); style = Paint.Style.STROKE; strokeWidth = 1.5f }
     private val brushPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(92, 170, 235)
         strokeWidth = 2f
@@ -88,6 +91,14 @@ private class Grid2DView(
     private var drawingBrush = false
     private var movingSelection = false
     private var selectionMoved = false
+    private var panning = false
+    private var movingVertex = false
+    private var vertexMoved = false
+    private var activeVertex = -1
+    private var vertexWorldX = 0f
+    private var vertexWorldY = 0f
+    private var vertexWorldZ = 0f
+    private var selectedVertices = FloatArray(0)
     private var lastWorldH = 0f
     private var lastWorldV = 0f
     private var downX = 0f
@@ -127,7 +138,50 @@ private class Grid2DView(
     fun setSelectedWireframe(data: FloatArray) {
         selectedSegments = data
         rebuildPath(selectedSegments, selectedPath)
+        if (data.isEmpty()) selectedVertices = FloatArray(0)
         invalidate()
+    }
+
+    fun setSelectedVertices(data: FloatArray) {
+        selectedVertices = if (data.size == 12) data else FloatArray(0)
+        invalidate()
+    }
+
+    private fun vertexScreen(index: Int): Pair<Float, Float> {
+        val cx = width * 0.5f + panX
+        val cy = height * 0.5f + panY
+        val h = selectedVertices[index * 3 + horizontalAxis]
+        val v = selectedVertices[index * 3 + verticalAxis]
+        return Pair(cx + h * zoom, cy - v * zoom)
+    }
+
+    private fun hitVertex(x: Float, y: Float): Int {
+        var best = -1
+        var bestDistance = 18f * resources.displayMetrics.density
+        for (i in 0 until selectedVertices.size / 3) {
+            val p = vertexScreen(i)
+            val dx = p.first - x
+            val dy = p.second - y
+            val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+            if (distance <= bestDistance) { best = i; bestDistance = distance }
+        }
+        return best
+    }
+
+    private fun insideSelectedBrush(x: Float, y: Float): Boolean {
+        if (selectedVertices.size != 12) return false
+        var inside = false
+        val points = (0 until 4).map { vertexScreen(it) }
+        var j = 3
+        for (i in 0 until 4) {
+            val a = points[i]
+            val b = points[j]
+            if (((a.second > y) != (b.second > y)) &&
+                (x < (b.first - a.first) * (y - a.second) / (b.second - a.second + 1e-6f) + a.first))
+                inside = !inside
+            j = i
+        }
+        return inside
     }
 
     private fun rebuildPath(data: FloatArray, path: Path) {
@@ -219,6 +273,15 @@ private class Grid2DView(
         canvas.scale(zoom, zoom)
         canvas.drawPath(geometryPath, geometryPaint)
         if (!selectedPath.isEmpty) canvas.drawPath(selectedPath, selectedPaint)
+        if (selectedVertices.size == 12) {
+            for (i in 0 until 4) {
+                val h = selectedVertices[i * 3 + horizontalAxis]
+                val v = selectedVertices[i * 3 + verticalAxis]
+                val radius = 6f / zoom.coerceAtLeast(0.08f)
+                canvas.drawCircle(h, -v, radius, vertexPaint)
+                canvas.drawCircle(h, -v, radius, vertexBorderPaint)
+            }
+        }
         if (drawingBrush) {
             val left = min(brushStartH, brushCurrentH)
             val right = max(brushStartH, brushCurrentH)
@@ -241,14 +304,31 @@ private class Grid2DView(
                 lastY = event.y
                 downX = event.x
                 downY = event.y
-                movingSelection = !isBrushTool() && !isPanTool() && !isEntityTool()
                 selectionMoved = false
-                if (movingSelection) {
-                    val cx = width * 0.5f + panX
-                    val cy = height * 0.5f + panY
-                    lastWorldH = snapWorld((event.x - cx) / zoom)
-                    lastWorldV = snapWorld((cy - event.y) / zoom)
-                    onPick(lastWorldH, lastWorldV)
+                vertexMoved = false
+                activeVertex = -1
+                movingVertex = false
+                val selectionMode = !isBrushTool() && !isPanTool() && !isEntityTool()
+                if (selectionMode) {
+                    activeVertex = hitVertex(event.x, event.y)
+                    if (activeVertex >= 0) {
+                        movingVertex = true
+                        vertexWorldX = selectedVertices[activeVertex * 3]
+                        vertexWorldY = selectedVertices[activeVertex * 3 + 1]
+                        vertexWorldZ = selectedVertices[activeVertex * 3 + 2]
+                    } else {
+                        movingSelection = insideSelectedBrush(event.x, event.y)
+                        panning = !movingSelection
+                        val cx = width * 0.5f + panX
+                        val cy = height * 0.5f + panY
+                        lastWorldH = snapWorld((event.x - cx) / zoom)
+                        lastWorldV = snapWorld((cy - event.y) / zoom)
+                        onPick(lastWorldH, lastWorldV)
+                    }
+                } else {
+                    movingSelection = false
+                    panning = isPanTool()
+                    if (isEntityTool()) panning = false
                 }
                 if (isBrushTool()) {
                     val cx = width * 0.5f + panX
@@ -276,12 +356,31 @@ private class Grid2DView(
                         brushCurrentH = snapWorld((event.x - cx) / zoom)
                         brushCurrentV = snapWorld((cy - event.y) / zoom)
                         invalidate()
-                    } else if (isPanTool() || isEntityTool()) {
-                        if (isPanTool()) {
-                            panX += event.x - lastX
-                            panY += event.y - lastY
-                            invalidate()
+                    } else if (movingVertex) {
+                        val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
+                        if (distance >= 3f) {
+                            val cx = width * 0.5f + panX
+                            val cy = height * 0.5f + panY
+                            val h = snapWorld((event.x - cx) / zoom)
+                            val v = snapWorld((cy - event.y) / zoom)
+                            val oldH = if (viewIndex == 2) vertexWorldY else vertexWorldX
+                            val oldV = if (viewIndex == 0) vertexWorldY else vertexWorldZ
+                            val dh = h - oldH
+                            val dv = v - oldV
+                            if (dh != 0f || dv != 0f) {
+                                onMoveSelectedVertex(viewIndex, vertexWorldX, vertexWorldY, vertexWorldZ, dh, dv, !vertexMoved)
+                                vertexMoved = true
+                                if (viewIndex == 0) { vertexWorldX += dh; vertexWorldY += dv }
+                                else if (viewIndex == 1) { vertexWorldX += dh; vertexWorldZ += dv }
+                                else { vertexWorldY += dh; vertexWorldZ += dv }
+                            }
                         }
+                    } else if (panning || isPanTool()) {
+                        panX += event.x - lastX
+                        panY += event.y - lastY
+                        invalidate()
+                    } else if (isEntityTool()) {
+                        // Entity placement is a tap action; dragging does not pan or place.
                     } else if (movingSelection) {
                         val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
                         if (distance >= 8f) {
@@ -339,6 +438,9 @@ private class Grid2DView(
                 }
                 drawingBrush = false
                 movingSelection = false
+                panning = false
+                movingVertex = false
+                activeVertex = -1
                 multiTouchGesture = false
                 performClick()
                 return true
@@ -346,6 +448,9 @@ private class Grid2DView(
             MotionEvent.ACTION_CANCEL -> {
                 drawingBrush = false
                 movingSelection = false
+                panning = false
+                movingVertex = false
+                activeVertex = -1
                 multiTouchGesture = false
                 invalidate()
                 return true
@@ -483,6 +588,8 @@ class MainActivity : Activity() {
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateBrushFromDrag(view: Int, h0: Float, v0: Float, h1: Float, v1: Float): String?
     external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean): String?
+    external fun nativeGetSelectedBrushVertices(view: Int): FloatArray
+    external fun nativeMoveSelectedBrushVertex(view: Int, vertexX: Float, vertexY: Float, vertexZ: Float, deltaH: Float, deltaV: Float, begin: Boolean): String?
     external fun nativeScaleSelectedBrush(scaleX: Float, scaleY: Float, scaleZ: Float): String?
     external fun nativeRotateSelectedBrush(degrees: Float): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
@@ -523,14 +630,17 @@ class MainActivity : Activity() {
         topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
             { h, v -> pickBrush(0, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+            { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
             { h, v -> pickBrush(1, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+            { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
             { h, v -> pickBrush(2, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+            { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         cameraScaleDetector = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -1091,10 +1201,16 @@ class MainActivity : Activity() {
         surface.queueEvent {
             val selected = nativePickOrthographic(view, worldH, worldV)
             val outline = if (selected >= 0L) nativeGetSelectedWireframe() else FloatArray(0)
+            val topVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(0) else FloatArray(0)
+            val frontVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(1) else FloatArray(0)
+            val sideVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(2) else FloatArray(0)
             runOnUiThread {
                 topView.setSelectedWireframe(outline)
                 frontView.setSelectedWireframe(outline)
                 sideView.setSelectedWireframe(outline)
+                topView.setSelectedVertices(topVertices)
+                frontView.setSelectedVertices(frontVertices)
+                sideView.setSelectedVertices(sideVertices)
                 if (selected < 0L) {
                     status.text = "光标位置没有实体块"
                 } else {
@@ -1102,6 +1218,35 @@ class MainActivity : Activity() {
                     val brush = selected.toUInt()
                     status.text = "已选择实体块  |  实体 $entity  |  实体块 $brush  |  点击其他二维视图可切换选择"
                 }
+            }
+        }
+    }
+
+    private fun moveSelectedBrushVertex(view: Int, x: Float, y: Float, z: Float,
+                                        deltaH: Float, deltaV: Float, begin: Boolean) {
+        if (loadedBspBytes != null) return
+        surface.queueEvent {
+            val error = nativeMoveSelectedBrushVertex(view, x, y, z, deltaH, deltaV, begin)
+            if (error == null) surface.requestRender()
+            val wireframe = if (error == null) nativeGetWireframe() else null
+            val outline = if (error == null) nativeGetSelectedWireframe() else null
+            val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+            val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+            val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
+            runOnUiThread {
+                if (error == null) {
+                    nativeWireframeCache = wireframe!!
+                    topView.setWireframe(wireframe, false)
+                    frontView.setWireframe(wireframe, false)
+                    sideView.setWireframe(wireframe, false)
+                    topView.setSelectedWireframe(outline!!)
+                    frontView.setSelectedWireframe(outline)
+                    sideView.setSelectedWireframe(outline)
+                    topView.setSelectedVertices(topVertices!!)
+                    frontView.setSelectedVertices(frontVertices!!)
+                    sideView.setSelectedVertices(sideVertices!!)
+                    status.text = "正在调整实体块顶点。"
+                } else if (error != "Nothing is selected.") status.text = error
             }
         }
     }
