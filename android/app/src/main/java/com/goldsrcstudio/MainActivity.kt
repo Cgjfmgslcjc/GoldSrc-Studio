@@ -641,6 +641,7 @@ class MainActivity : Activity() {
     external fun nativeUndo(): String?
     external fun nativeRedo(): String?
     external fun nativeSerializeMap(): String?
+    external fun nativeValidateMap(): String?
     external fun nativeZoom(factor: Float)
     external fun nativeSetShowTransparentEntities(show: Boolean)
     external fun nativeGetWireframe(): FloatArray
@@ -855,6 +856,7 @@ class MainActivity : Activity() {
             "创建点实体" to { createEntityDialog() },
             "实体列表" to { showEntityList() },
             "编辑属性" to { editSelectedProperty() },
+            "检查地图" to { showMapValidation() },
             "纹理浏览器 / 应用到选中面" to { showTextureBrowser() }
         ))
         container.addView(menuBar, LinearLayout.LayoutParams(-1, dp(28)))
@@ -1645,6 +1647,37 @@ class MainActivity : Activity() {
     }
 
 
+
+    private fun showMapValidation() {
+        surface.queueEvent {
+            val report = nativeValidateMap()
+            runOnUiThread {
+                if (report == null) {
+                    showMessage("无法获取地图检查结果。")
+                } else if (report.startsWith("ERROR:")) {
+                    showMessage(localizeMessage(report.removePrefix("ERROR:")))
+                } else {
+                    val localized = localizeMessage(report)
+                    val text = TextView(this).apply {
+                        this.text = localized
+                        textSize = 14f
+                        setTextColor(Color.rgb(225, 229, 235))
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                    }
+                    val scroll = ScrollView(this).apply {
+                        addView(text)
+                        setPadding(dp(8), 0, dp(8), 0)
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("地图检查报告")
+                        .setView(scroll)
+                        .setPositiveButton("关闭", null)
+                        .show()
+                }
+            }
+        }
+    }
+
     private fun showTextureBrowser() {
         surface.queueEvent {
             val namesText = nativeGetTextureNames().orEmpty()
@@ -1955,7 +1988,30 @@ class MainActivity : Activity() {
             "Entity classname is empty." to "实体类名不能为空",
             "Invalid entity classname or origin." to "实体类名或坐标无效",
             "Nothing to undo." to "没有可撤销的操作",
-            "Nothing to redo." to "没有可重做的操作"
+            "Nothing to redo." to "没有可重做的操作",
+            "No structural issues found." to "未发现地图结构问题。",
+            "Found " to "发现 ",
+            " issue(s):" to " 个问题：",
+            "[ERROR] " to "[错误] ",
+            "[WARNING] " to "[警告] ",
+            "Entity " to "实体 ",
+            ", Brush " to "，实体块 ",
+            ", Face " to "，面 ",
+            "document contains no entities" to "地图不包含任何实体",
+            "entity has no classname property" to "实体缺少 classname 属性",
+            "classname is empty" to "classname 不能为空",
+            "entity contains an empty property key" to "实体包含空属性名称",
+            "duplicate entity property key: " to "重复的实体属性名称：",
+            "duplicate targetname: " to "重复的 targetname：",
+            "point entity has no origin" to "点实体缺少 origin 坐标",
+            "origin must contain exactly three finite coordinates" to "origin 必须包含三个有效的有限数值坐标",
+            "worldspawn should be the first entity" to "worldspawn 应当是地图中的第一个实体",
+            "worldspawn has no brushes" to "worldspawn 不包含任何实体块",
+            "brush has fewer than four faces" to "实体块的面数少于四个",
+            "face has an empty texture name" to "面缺少纹理名称",
+            "face contains invalid texture projection values" to "面的纹理投影参数无效",
+            "face points are collinear or coincident" to "面的三个定义点共线或重合",
+            "expected exactly one worldspawn entity" to "地图必须且只能包含一个 worldspawn 实体",
         )
         var result = message
         for ((english, chinese) in translations) result = result.replace(english, chinese)

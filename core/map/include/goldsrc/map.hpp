@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -57,5 +58,21 @@ struct Document {
                       std::string* error = nullptr);
     bool serialize(std::string& out, std::string* error = nullptr) const;
 };
+
+enum class ValidationSeverity {
+    Warning,
+    Error
+};
+
+struct ValidationIssue {
+    ValidationSeverity severity = ValidationSeverity::Warning;
+    std::size_t entity_index = static_cast<std::size_t>(-1);
+    std::size_t brush_index = static_cast<std::size_t>(-1);
+    std::size_t face_index = static_cast<std::size_t>(-1);
+    std::string message;
+};
+
+// Performs non-destructive structural and common GoldSrc MAP checks.
+std::vector<ValidationIssue> validate(const Document& document);
 
 } // namespace goldsrc::map

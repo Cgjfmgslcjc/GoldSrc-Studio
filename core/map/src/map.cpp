@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <iomanip>
 #include <sstream>
+#include <set>
+#include <unordered_map>
 #include <utility>
 
 namespace goldsrc::map {
@@ -407,6 +409,126 @@ bool Document::serialize(std::string& out, std::string* error) const {
     out = stream.str();
     if (error) error->clear();
     return true;
+}
+
+
+std::vector<ValidationIssue> validate(const Document& document) {
+    constexpr std::size_t no_index = static_cast<std::size_t>(-1);
+    std::vector<ValidationIssue> issues;
+    const auto add = [&](ValidationSeverity severity, std::size_t entity,
+                         std::size_t brush, std::size_t face, std::string message) {
+        issues.push_back({severity, entity, brush, face, std::move(message)});
+    };
+
+    if (document.entities.empty()) {
+        add(ValidationSeverity::Error, no_index, no_index, no_index,
+            "document contains no entities");
+        return issues;
+    }
+
+    std::size_t worldspawn_count = 0;
+    std::unordered_map<std::string, std::size_t> targetnames;
+    for (std::size_t ei = 0; ei < document.entities.size(); ++ei) {
+        const auto& entity = document.entities[ei];
+        const auto* classname = entity.find_property("classname");
+        if (!classname) {
+            add(ValidationSeverity::Error, ei, no_index, no_index,
+                "entity has no classname property");
+        } else if (classname->empty()) {
+            add(ValidationSeverity::Error, ei, no_index, no_index,
+                "classname is empty");
+        }
+
+        const std::string class_name = classname ? *classname : std::string{};
+        if (class_name == "worldspawn") {
+            ++worldspawn_count;
+            if (ei != 0) {
+                add(ValidationSeverity::Warning, ei, no_index, no_index,
+                    "worldspawn should be the first entity");
+            }
+            if (entity.brushes.empty()) {
+                add(ValidationSeverity::Warning, ei, no_index, no_index,
+                    "worldspawn has no brushes");
+            }
+        }
+
+        std::set<std::string> property_keys;
+        for (const auto& property : entity.properties) {
+            if (property.key.empty()) {
+                add(ValidationSeverity::Error, ei, no_index, no_index,
+                    "entity contains an empty property key");
+            } else if (!property_keys.insert(property.key).second) {
+                add(ValidationSeverity::Warning, ei, no_index, no_index,
+                    "duplicate entity property key: " + property.key);
+            }
+        }
+
+        const auto* targetname = entity.find_property("targetname");
+        if (targetname && !targetname->empty()) {
+            const auto inserted = targetnames.emplace(*targetname, ei);
+            if (!inserted.second) {
+                add(ValidationSeverity::Warning, ei, no_index, no_index,
+                    "duplicate targetname: " + *targetname);
+            }
+        }
+
+        const auto* origin = entity.find_property("origin");
+        if (entity.brushes.empty() && class_name != "worldspawn" && !origin) {
+            add(ValidationSeverity::Warning, ei, no_index, no_index,
+                "point entity has no origin");
+        } else if (origin) {
+            std::istringstream stream(*origin);
+            double x = 0, y = 0, z = 0;
+            std::string extra;
+            if (!(stream >> x >> y >> z) || (stream >> extra) ||
+                !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+                add(ValidationSeverity::Error, ei, no_index, no_index,
+                    "origin must contain exactly three finite coordinates");
+            }
+        }
+
+        for (std::size_t bi = 0; bi < entity.brushes.size(); ++bi) {
+            const auto& brush = entity.brushes[bi];
+            if (brush.faces.size() < 4) {
+                add(ValidationSeverity::Error, ei, bi, no_index,
+                    "brush has fewer than four faces");
+            }
+            for (std::size_t fi = 0; fi < brush.faces.size(); ++fi) {
+                const auto& face = brush.faces[fi];
+                if (face.texture.empty()) {
+                    add(ValidationSeverity::Error, ei, bi, fi,
+                        "face has an empty texture name");
+                }
+                if (!finite_face(face)) {
+                    add(ValidationSeverity::Error, ei, bi, fi,
+                        "face contains invalid texture projection values");
+                }
+                const auto& a = face.points[0];
+                const auto& b = face.points[1];
+                const auto& c = face.points[2];
+                const double abx = static_cast<double>(b.x) - a.x;
+                const double aby = static_cast<double>(b.y) - a.y;
+                const double abz = static_cast<double>(b.z) - a.z;
+                const double acx = static_cast<double>(c.x) - a.x;
+                const double acy = static_cast<double>(c.y) - a.y;
+                const double acz = static_cast<double>(c.z) - a.z;
+                const double nx = aby * acz - abz * acy;
+                const double ny = abz * acx - abx * acz;
+                const double nz = abx * acy - aby * acx;
+                if (std::isfinite(nx) && std::isfinite(ny) && std::isfinite(nz) &&
+                    nx * nx + ny * ny + nz * nz < 1.0e-8) {
+                    add(ValidationSeverity::Error, ei, bi, fi,
+                        "face points are collinear or coincident");
+                }
+            }
+        }
+    }
+
+    if (worldspawn_count != 1) {
+        add(ValidationSeverity::Error, no_index, no_index, no_index,
+            "expected exactly one worldspawn entity");
+    }
+    return issues;
 }
 
 } // namespace goldsrc::map

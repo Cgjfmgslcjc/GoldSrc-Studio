@@ -1248,6 +1248,38 @@ Java_com_goldsrcstudio_MainActivity_nativeSetSelectedEntityProperty(JNIEnv* env,
     return nullptr;
 }
 
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeValidateMap(JNIEnv* env, jobject) {
+    if (!g_map_editable) {
+        return env->NewStringUTF("ERROR:Open a MAP document first; BSP imports are read-only.");
+    }
+    const auto issues = goldsrc::map::validate(g_document);
+    if (issues.empty()) return env->NewStringUTF("No structural issues found.");
+
+    std::ostringstream report;
+    report << "Found " << issues.size() << " issue(s):\\n";
+    for (const auto& issue : issues) {
+        report << (issue.severity == goldsrc::map::ValidationSeverity::Error ? "[ERROR] " : "[WARNING] ");
+        bool has_location = false;
+        if (issue.entity_index != static_cast<std::size_t>(-1)) {
+            report << "Entity " << (issue.entity_index + 1);
+            has_location = true;
+        }
+        if (issue.brush_index != static_cast<std::size_t>(-1)) {
+            report << (has_location ? ", " : "") << "Brush " << (issue.brush_index + 1);
+            has_location = true;
+        }
+        if (issue.face_index != static_cast<std::size_t>(-1)) {
+            report << (has_location ? ", " : "") << "Face " << (issue.face_index + 1);
+            has_location = true;
+        }
+        if (has_location) report << ": ";
+        report << issue.message << '\\n';
+    }
+    return env->NewStringUTF(report.str().c_str());
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeSerializeMap(JNIEnv* env,jobject) {
     if(!g_map_editable) return env->NewStringUTF("This document is not an editable MAP.");
