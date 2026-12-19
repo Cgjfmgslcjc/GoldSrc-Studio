@@ -49,7 +49,7 @@ bool lump_records(const bsp::Document& d, bsp::LumpIndex id, std::size_t size,
 struct TextureInfo { float axis[2][4]{}; std::int32_t miptex=-1; };
 struct Plane { map::Vec3 normal; float distance=0; };
 struct BspTexture { std::string name; std::uint32_t width=64,height=64; std::size_t mesh_index=std::numeric_limits<std::size_t>::max(); };
-bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTexture>& textures, Error* error) {
+bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTexture>& textures,\n                     const material::Library* materials, Error* error) {
     const auto& b=doc.lump(bsp::LumpIndex::Textures).data;
     if (b.empty()) return true;
     if (!range(b,0,4)) return fail(error,"BSP texture lump header is truncated.");
@@ -71,8 +71,39 @@ bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTextur
         const std::uint32_t mip0=u32(b,p+24);
         const std::uint64_t pixels=static_cast<std::uint64_t>(t.width)*t.height;
         const std::uint64_t mip_bytes=pixels+pixels/4+pixels/16+pixels/64;
-        if (mip0==0 || mip_bytes>std::numeric_limits<std::size_t>::max() ||
-            !range(b,p+mip0,static_cast<std::size_t>(mip_bytes)+2)) continue;
+        const bool embedded = mip0!=0 && mip_bytes<=std::numeric_limits<std::size_t>::max() &&
+            range(b,p+mip0,static_cast<std::size_t>(mip_bytes)+2);
+        if (!embedded) {
+            // BSPs may retain the miptex header/name while omitting pixel data.
+            // Resolve those named external textures from the WAD archives supplied by the user.
+            if (materials && !t.name.empty()) {
+                wad::Texture decoded;
+                material::Error material_error;
+                if (materials->resolve_texture(t.name,decoded,&material_error) &&
+                    decoded.width==t.width && decoded.height==t.height &&
+                    decoded.indexed_pixels.size()==pixels &&
+                    decoded.palette_rgb.size()>=3) {
+                    RenderTexture texture;
+                    texture.name=t.name; texture.width=t.width; texture.height=t.height;
+                    texture.pixels.resize(static_cast<std::size_t>(pixels));
+                    const bool masked=t.name[0]=='{';
+                    const std::size_t palette_count=decoded.palette_rgb.size()/3;
+                    for (std::size_t px=0;px<texture.pixels.size();++px) {
+                        const auto index=decoded.indexed_pixels[px];
+                        if (index>=palette_count) { texture.pixels.clear(); break; }
+                        texture.pixels[px]={decoded.palette_rgb[index*3],decoded.palette_rgb[index*3+1],
+                            decoded.palette_rgb[index*3+2],
+                            static_cast<std::uint8_t>(masked && index==255 ? 0 : 255)};
+                        if (texture.pixels[px].a==0) texture.has_transparency=true;
+                    }
+                    if (!texture.pixels.empty()) {
+                        t.mesh_index=mesh.textures.size();
+                        mesh.textures.push_back(std::move(texture));
+                    }
+                }
+            }
+            continue;
+        }
         const std::size_t palette_pos=p+mip0+static_cast<std::size_t>(mip_bytes);
         const auto palette_count=u16(b,palette_pos);
         if (palette_count==0 || palette_count>256 ||
@@ -97,7 +128,7 @@ bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTextur
 }
 }
 
-bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error) {
+bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,\n                   const material::Library* materials) {
     if (doc.version()!=bsp::kBspVersion30)
         return fail(error,"Only GoldSrc BSP30 files can be decompiled.");
     const std::vector<std::uint8_t>* raw=nullptr;
@@ -145,7 +176,7 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error) {
     if(model_count==0) return fail(error,"BSP contains no models.");
     Mesh mesh;
     std::vector<BspTexture> textures;
-    if(!decode_textures(doc,mesh,textures,error)) return false;
+    if(!decode_textures(doc,mesh,textures,materials,error)) return false;
 
     std::vector<std::size_t> face_model(face_count,0);
     for(std::size_t m=0;m<model_count;++m) {
