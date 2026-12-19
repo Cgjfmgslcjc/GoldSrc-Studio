@@ -879,10 +879,15 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrush(JNIEnv* env,jobject,jfloat
       face.texture=names[i]; face.mapping=goldsrc::map::TextureMapping::Legacy;
       face.scale_u=1;face.scale_v=1; brush.faces.push_back(std::move(face));
     }
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     g_document.entities[ensure_worldspawn()].brushes.push_back(std::move(brush));
     std::string error;
-    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if(!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     return nullptr;
 }
 
@@ -932,10 +937,15 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrushFromDrag(JNIEnv* env, jobje
         brush.faces.push_back(std::move(face));
     }
 
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     g_document.entities[ensure_worldspawn()].brushes.push_back(std::move(brush));
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     return nullptr;
 }
 
