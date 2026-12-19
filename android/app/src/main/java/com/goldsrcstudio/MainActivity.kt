@@ -42,7 +42,9 @@ private class Grid2DView(
     private val viewIndex: Int,
     private val isBrushTool: () -> Boolean,
     private val isPanTool: () -> Boolean,
+    private val isEntityTool: () -> Boolean,
     private val onPick: (Float, Float) -> Unit,
+    private val onPlaceEntity: (Int, Float, Float) -> Unit,
     private val onMoveSelected: (Int, Float, Float, Boolean) -> Unit,
     private val onCreateBrush: (Int, Float, Float, Float, Float) -> Unit
 ) : View(context) {
@@ -236,7 +238,7 @@ private class Grid2DView(
                 lastY = event.y
                 downX = event.x
                 downY = event.y
-                movingSelection = !isBrushTool() && !isPanTool()
+                movingSelection = !isBrushTool() && !isPanTool() && !isEntityTool()
                 selectionMoved = false
                 if (movingSelection) {
                     val cx = width * 0.5f + panX
@@ -271,10 +273,12 @@ private class Grid2DView(
                         brushCurrentH = snapWorld((event.x - cx) / zoom)
                         brushCurrentV = snapWorld((cy - event.y) / zoom)
                         invalidate()
-                    } else if (isPanTool()) {
-                        panX += event.x - lastX
-                        panY += event.y - lastY
-                        invalidate()
+                    } else if (isPanTool() || isEntityTool()) {
+                        if (isPanTool()) {
+                            panX += event.x - lastX
+                            panY += event.y - lastY
+                            invalidate()
+                        }
                     } else if (movingSelection) {
                         val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
                         if (distance >= 8f) {
@@ -321,6 +325,10 @@ private class Grid2DView(
                         invalidate()
                         if (kotlin.math.abs(h1 - h0) >= 8f && kotlin.math.abs(v1 - v0) >= 8f)
                             onCreateBrush(viewIndex, h0, v0, h1, v1)
+                    } else if (isEntityTool() && !movingSelection) {
+                        val cx = width * 0.5f + panX
+                        val cy = height * 0.5f + panY
+                        onPlaceEntity(viewIndex, snapWorld((event.x - cx) / zoom), snapWorld((cy - event.y) / zoom))
                     }
                 }
                 drawingBrush = false
@@ -502,14 +510,17 @@ class MainActivity : Activity() {
         workspace.addView(toolPanel, LinearLayout.LayoutParams(dp(46), -1))
         val viewportGrid = QuadViewportLayout(this)
 
-        topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 }, { activeTool == 1 },
-            { h, v -> pickBrush(0, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+        topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
+            { h, v -> pickBrush(0, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
-        frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 }, { activeTool == 1 },
-            { h, v -> pickBrush(1, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+        frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
+            { h, v -> pickBrush(1, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
-        sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 }, { activeTool == 1 },
-            { h, v -> pickBrush(2, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
+        sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
+            { h, v -> pickBrush(2, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         cameraScaleDetector = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -791,7 +802,7 @@ class MainActivity : Activity() {
                 textSize = 10f
                 setTextColor(if (index == activeTool) Color.WHITE else Color.rgb(190, 196, 204))
                 setBackgroundColor(if (index == activeTool) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
-                isClickable = index == 0 || index == 1 || index == 3
+                isClickable = index == 0 || index == 1 || index == 2 || index == 3
                 setOnClickListener {
                     activeTool = index
                     for (i in 0 until toolButtons.childCount) {
@@ -803,6 +814,7 @@ class MainActivity : Activity() {
                     }
                     status.text = when (activeTool) {
                         3 -> "实体块工具：在任意二维视图中拖动矩形创建实体块（16 单位网格吸附）。"
+                        2 -> "实体工具：点击二维视图放置实体，默认 classname 为 info_player_start。"
                         1 -> "视图移动工具：拖动二维视图以平移工作区。"
                         else -> "选择工具：点击实体块选中，拖动选中实体块即可移动。"
                     }
@@ -1023,6 +1035,42 @@ class MainActivity : Activity() {
         topView.setSelectedWireframe(FloatArray(0))
         frontView.setSelectedWireframe(FloatArray(0))
         sideView.setSelectedWireframe(FloatArray(0))
+    }
+
+    private fun createEntityAt(view: Int, worldH: Float, worldV: Float) {
+        if (loadedBspBytes != null) {
+            showMessage("BSP 导入内容为只读，请新建或打开 MAP 后再放置实体。")
+            return
+        }
+        val input = EditText(this).apply {
+            setText("info_player_start")
+            hint = "实体 classname"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        AlertDialog.Builder(this).setTitle("放置实体")
+            .setMessage("实体坐标将吸附到 16 单位网格。输入要创建的 classname。")
+            .setView(input).setNegativeButton("取消", null)
+            .setPositiveButton("放置") { _, _ ->
+                val classname = input.text.toString().trim()
+                if (classname.isEmpty()) {
+                    showMessage("classname 不能为空。")
+                    return@setPositiveButton
+                }
+                val x = if (view == 2) 0f else worldH
+                val y = if (view == 0) worldV else if (view == 2) worldH else 0f
+                val z = if (view == 1) worldV else if (view == 2) worldV else 0f
+                surface.queueEvent {
+                    val error = nativeCreateEntity(classname, x, y, z)
+                    if (error == null) surface.requestRender()
+                    val wireframe = if (error == null) nativeGetWireframe() else null
+                    runOnUiThread {
+                        if (error == null) {
+                            setMapWireframe(wireframe!!)
+                            status.text = "已放置实体：$classname @ $x $y $z"
+                        } else showMessage(error)
+                    }
+                }
+            }.show()
     }
 
     private fun pickBrush(view: Int, worldH: Float, worldV: Float) {
