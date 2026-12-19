@@ -245,7 +245,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
 
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArray bsp_array) {
+Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArray bsp_array, jobjectArray wad_arrays) {
     std::vector<std::uint8_t> bytes;
     if (!copy_bytes(env, bsp_array, bytes))
         return env->NewStringUTF("BSP file is empty or could not be read");
@@ -253,14 +253,27 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     goldsrc::bsp::Error bsp_error;
     if (!goldsrc::bsp::Document::parse(bytes, document, &bsp_error))
         return env->NewStringUTF(bsp_error.message.c_str());
+    goldsrc::material::Library materials;
+    const jsize wad_count = wad_arrays ? env->GetArrayLength(wad_arrays) : 0;
+    for (jsize i = 0; i < wad_count; ++i) {
+        auto array = static_cast<jbyteArray>(env->GetObjectArrayElement(wad_arrays, i));
+        std::vector<std::uint8_t> wad_bytes;
+        const bool copied = copy_bytes(env, array, wad_bytes);
+        env->DeleteLocalRef(array);
+        if (!copied) return env->NewStringUTF("所选 WAD 文件为空或无法读取");
+        goldsrc::material::Error material_error;
+        if (!materials.add_wad("WAD " + std::to_string(i + 1), wad_bytes, &material_error))
+            return env->NewStringUTF(material_error.message.c_str());
+    }
     goldsrc::renderer::Mesh mesh;
     goldsrc::renderer::Error render_error;
-    if (!goldsrc::renderer::decompile_bsp(document, mesh, &render_error))
+    if (!goldsrc::renderer::decompile_bsp(document, mesh, &render_error, &materials))
         return env->NewStringUTF(render_error.message.c_str());
     if (!g_viewport) return env->NewStringUTF("OpenGL viewport is not initialized");
     std::string error;
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
     g_mesh = std::move(mesh);
+    g_materials = std::move(materials);
     g_map_editable = false;
     g_document = {};
     g_undo_stack.clear();
