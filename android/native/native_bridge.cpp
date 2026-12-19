@@ -630,6 +630,29 @@ Java_com_goldsrcstudio_MainActivity_nativeGetSelectedWireframe(JNIEnv* env, jobj
     return result;
 }
 
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetSelectedBrushBounds(JNIEnv* env, jobject, jint view) {
+    if (view < 0 || view > 2) return env->NewFloatArray(0);
+    std::vector<float> bounds;
+    for (const auto& item : g_selected_brushes) {
+        if (item.first >= g_document.entities.size() ||
+            item.second >= g_document.entities[item.first].brushes.size()) continue;
+        float min_h=std::numeric_limits<float>::infinity(), max_h=-min_h;
+        float min_v=min_h, max_v=-min_h; bool any=false;
+        for (const auto& face : g_document.entities[item.first].brushes[item.second].faces)
+            for (const auto& p : face.points) {
+                const float h=view==2?p.y:p.x, v=view==0?p.y:p.z;
+                min_h=std::min(min_h,h); max_h=std::max(max_h,h);
+                min_v=std::min(min_v,v); max_v=std::max(max_v,v); any=true;
+            }
+        if (any) bounds.insert(bounds.end(),{min_h,max_h,min_v,max_v});
+    }
+    jfloatArray result=env->NewFloatArray(static_cast<jsize>(bounds.size()));
+    if (result && !bounds.empty()) env->SetFloatArrayRegion(result,0,static_cast<jsize>(bounds.size()),bounds.data());
+    return result;
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeGetSelectedBrushVertices(JNIEnv* env, jobject, jint view) {
     if (view < 0 || view > 2 || g_selected_entity >= g_document.entities.size() ||
