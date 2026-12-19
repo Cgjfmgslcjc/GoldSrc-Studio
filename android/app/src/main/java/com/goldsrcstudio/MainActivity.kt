@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -21,6 +22,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.ListView
 import android.widget.ScrollView
 import android.text.InputType
 import android.widget.LinearLayout
@@ -473,6 +476,10 @@ class MainActivity : Activity() {
     external fun nativeNewMap(): String?
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeLoadBsp(bspBytes: ByteArray, wadBytes: Array<ByteArray>): String?
+    external fun nativeMountWads(wadBytes: Array<ByteArray>): String?
+    external fun nativeGetTextureNames(): String?
+    external fun nativeGetTexturePreview(name: String): IntArray?
+    external fun nativeApplyTextureToSelectedFace(name: String): String?
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateBrushFromDrag(view: Int, h0: Float, v0: Float, h1: Float, v1: Float): String?
     external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean): String?
@@ -667,7 +674,8 @@ class MainActivity : Activity() {
             "创建实体块" to { createBrush() },
             "创建点实体" to { createEntityDialog() },
             "实体列表" to { showEntityList() },
-            "编辑属性" to { editSelectedProperty() }
+            "编辑属性" to { editSelectedProperty() },
+            "纹理浏览器 / 应用到选中面" to { showTextureBrowser() }
         ))
         container.addView(menuBar, LinearLayout.LayoutParams(-1, dp(28)))
 
@@ -1232,6 +1240,103 @@ class MainActivity : Activity() {
         startActivityForResult(intent, requestBsp)
     }
 
+
+    private fun showTextureBrowser() {
+        surface.queueEvent {
+            val namesText = nativeGetTextureNames().orEmpty()
+            runOnUiThread {
+                val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                if (names.isEmpty()) {
+                    showMessage("当前没有可浏览的 WAD 纹理。请先通过“添加 WAD 贴图包”加载 WAD。")
+                    return@runOnUiThread
+                }
+                val layout = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(8), dp(12), dp(4))
+                }
+                val preview = ImageView(this).apply {
+                    adjustViewBounds = true
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(Color.rgb(38, 41, 46))
+                }
+                val selectedLabel = TextView(this).apply {
+                    text = "选择一个纹理以查看预览"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    setPadding(0, dp(6), 0, dp(6))
+                }
+                val list = ListView(this).apply {
+                    adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, names)
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(190))
+                }
+                layout.addView(preview, LinearLayout.LayoutParams(-1, dp(170)))
+                layout.addView(selectedLabel)
+                layout.addView(list)
+                var selectedName: String? = null
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("WAD 纹理浏览器")
+                    .setView(layout)
+                    .setNegativeButton("关闭", null)
+                    .setNeutralButton("刷新列表", null)
+                    .setPositiveButton("应用到选中面", null)
+                    .create()
+                list.setOnItemClickListener { _, _, position, _ ->
+                    selectedName = names[position]
+                    selectedLabel.text = selectedName
+                    surface.queueEvent {
+                        val data = nativeGetTexturePreview(selectedName!!)
+                        runOnUiThread {
+                            if (data == null || data.size < 3) {
+                                preview.setImageDrawable(null)
+                                selectedLabel.text = "${selectedName}（无法解码预览）"
+                            } else {
+                                val width = data[0]
+                                val height = data[1]
+                                if (width > 0 && height > 0 && data.size == width * height + 2) {
+                                    preview.setImageBitmap(Bitmap.createBitmap(data, 2, width, height, Bitmap.Config.ARGB_8888))
+                                }
+                            }
+                        }
+                    }
+                }
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                        dialog.dismiss()
+                        showTextureBrowser()
+                    }
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val name = selectedName
+                        if (name == null) {
+                            showMessage("请先选择纹理。")
+                            return@setOnClickListener
+                        }
+                        surface.queueEvent {
+                            val error = nativeApplyTextureToSelectedFace(name)
+                            if (error == null) surface.requestRender()
+                            val wireframe = if (error == null) nativeGetWireframe() else null
+                            val selected = if (error == null) nativeGetSelectedWireframe() else null
+                            runOnUiThread {
+                                if (error != null) showMessage(error)
+                                else {
+                                    nativeWireframeCache = wireframe!!
+                                    topView.setWireframe(wireframe, false)
+                                    frontView.setWireframe(wireframe, false)
+                                    sideView.setWireframe(wireframe, false)
+                                    topView.setSelectedWireframe(selected!!)
+                                    frontView.setSelectedWireframe(selected)
+                                    sideView.setSelectedWireframe(selected)
+                                    status.text = "已将纹理 $name 应用到选中的表面。"
+                                    dialog.dismiss()
+                                }
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
+        }
+    }
+
     private fun chooseWads() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -1263,10 +1368,30 @@ class MainActivity : Activity() {
                         wadFiles.add(stream.readBytes())
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
-                status.text = "已加载 ${wadFiles.size} 个 WAD 贴图包。"
+                status.text = "正在挂载 WAD 贴图包……"
                 loadedWadSnapshot = wadFiles.toTypedArray()
                 val currentBsp = loadedBspBytes
-                if (currentBsp != null) loadBspIntoRenderer(currentBsp, loadedWadSnapshot)
+                val currentMap = loadedMapBytes
+                if (currentBsp != null) {
+                    loadBspIntoRenderer(currentBsp, loadedWadSnapshot)
+                } else if (currentMap != null) {
+                    surface.queueEvent {
+                        val error = nativeLoadMap(currentMap, loadedWadSnapshot)
+                        if (error == null) surface.requestRender()
+                        runOnUiThread {
+                            if (error != null) status.text = "WAD 加载失败：${localizeMessage(error)}"
+                            else status.text = "已加载 ${wadFiles.size} 个 WAD；MAP 纹理已更新。"
+                        }
+                    }
+                } else {
+                    surface.queueEvent {
+                        val error = nativeMountWads(loadedWadSnapshot)
+                        runOnUiThread {
+                            if (error != null) status.text = "WAD 加载失败：${localizeMessage(error)}"
+                            else status.text = "已加载 ${wadFiles.size} 个 WAD 贴图包，可打开纹理浏览器。"
+                        }
+                    }
+                }
             } else if (requestCode == requestBsp) {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
