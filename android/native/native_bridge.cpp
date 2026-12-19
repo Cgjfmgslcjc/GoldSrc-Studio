@@ -539,6 +539,9 @@ Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
     if (g_selected_brush < entity.brushes.size()) {
         entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
     } else {
+        const auto* classname = entity.find_property("classname");
+        if (classname && *classname == "worldspawn")
+            return env->NewStringUTF("The worldspawn entity cannot be deleted; select one of its brushes instead.");
         g_document.entities.erase(g_document.entities.begin() + static_cast<std::ptrdiff_t>(g_selected_entity));
     }
     std::string error;
