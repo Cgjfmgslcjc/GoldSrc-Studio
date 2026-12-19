@@ -142,6 +142,8 @@ void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
     }
 }
 
+bool rebuild_edited_map(std::string& error);
+
 bool copy_bytes(JNIEnv* env, jbyteArray array, std::vector<std::uint8_t>& out) {
     if (!array) return false;
     const jsize length = env->GetArrayLength(array);
