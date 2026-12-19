@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <utility>
@@ -144,6 +145,19 @@ bool build_map_mesh(const map::Document& document,
                 face.entity_index = entity_index;
                 face.brush_index = brush_index;
                 face.face_index = face_index;
+                const auto* render_mode = entity.find_property("rendermode");
+                const auto* render_amount = entity.find_property("renderamt");
+                if (render_mode && render_amount) {
+                    char* mode_end = nullptr;
+                    char* amount_end = nullptr;
+                    const long mode = std::strtol(render_mode->c_str(), &mode_end, 10);
+                    const long amount = std::strtol(render_amount->c_str(), &amount_end, 10);
+                    if (mode_end != render_mode->c_str() && *mode_end == '\0' &&
+                        amount_end != render_amount->c_str() && *amount_end == '\0' &&
+                        mode != 0 && amount >= 0 && amount <= 255) {
+                        face.opacity = static_cast<float>(amount) / 255.0f;
+                    }
+                }
                 if (built.indices.size() > std::numeric_limits<std::uint32_t>::max()) {
                     set_error(error, "render mesh exceeds 32-bit index offsets");
                     return false;
