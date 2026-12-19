@@ -220,6 +220,86 @@ private class Grid2DView(
     }
 }
 
+
+private class QuadViewportLayout(context: android.content.Context) : ViewGroup(context) {
+    private val density = resources.displayMetrics.density
+    private var splitX = 0.5f
+    private var splitY = 0.5f
+    private var dragging = false
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(70, 77, 86) }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(185, 193, 204); style = Paint.Style.STROKE; strokeWidth = 2f * density }
+    private val dividerPaint = Paint().apply { color = Color.rgb(24, 27, 31); strokeWidth = 2f * density }
+    init { setWillNotDraw(false) }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        val x = (w * splitX).toInt()
+        val y = (h * splitY).toInt()
+        val gap = (2f * density).toInt()
+        val widths = intArrayOf(x-gap, w-x-gap, x-gap, w-x-gap)
+        val heights = intArrayOf(y-gap, y-gap, h-y-gap, h-y-gap)
+        for (i in 0 until minOf(childCount, 4)) {
+            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(widths[i].coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(heights[i].coerceAtLeast(0), MeasureSpec.EXACTLY))
+        }
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w=r-l
+        val h=b-t
+        val x=(w*splitX).toInt()
+        val y=(h*splitY).toInt()
+        val gap=(2f*density).toInt()
+        if (childCount >= 4) {
+            getChildAt(0).layout(0,0,x-gap,y-gap)
+            getChildAt(1).layout(x+gap,0,w,y-gap)
+            getChildAt(2).layout(0,y+gap,x-gap,h)
+            getChildAt(3).layout(x+gap,y+gap,w,h)
+        }
+    }
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val x=width*splitX
+        val y=height*splitY
+        val radius=17f*density
+        canvas.drawLine(x,0f,x,height.toFloat(),dividerPaint)
+        canvas.drawLine(0f,y,width.toFloat(),y,dividerPaint)
+        canvas.drawCircle(x,y,radius,handlePaint)
+        canvas.drawCircle(x,y,radius,borderPaint)
+        val arm=7f*density
+        canvas.drawLine(x-arm,y,x+arm,y,borderPaint)
+        canvas.drawLine(x,y-arm,x,y+arm,borderPaint)
+    }
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when(event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val radius=40f*density
+                dragging=kotlin.math.abs(event.x-width*splitX)<=radius && kotlin.math.abs(event.y-height*splitY)<=radius
+                return dragging
+            }
+            MotionEvent.ACTION_MOVE -> return dragging
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { val was=dragging; dragging=false; return was }
+        }
+        return dragging
+    }
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when(event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> return true
+            MotionEvent.ACTION_MOVE -> {
+                if(dragging && width>0 && height>0) {
+                    splitX=(event.x/width).coerceIn(0.22f,0.78f)
+                    splitY=(event.y/height).coerceIn(0.22f,0.78f)
+                    requestLayout()
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging=false; performClick(); return true }
+        }
+        return true
+    }
+    override fun performClick(): Boolean { super.performClick(); return true }
+}
+
 class MainActivity : Activity() {
     private lateinit var surface: GLSurfaceView
     private lateinit var status: TextView
