@@ -36,6 +36,7 @@ private:
     GLint use_texture_location_ = -1;
     GLint color_location_ = -1;
     GLint sampler_location_ = -1;
+    GLint opacity_location_ = -1;
     GLsizei index_count_ = 0;
     bool show_transparent_entities_ = true;
     int width_ = 1;
