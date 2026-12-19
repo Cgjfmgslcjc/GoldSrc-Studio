@@ -63,7 +63,31 @@ int main() {
     for(const auto& face:mesh.faces) {
         assert(face.brush_index==0);
         assert(face.index_count==3);
+        const auto& a=mesh.vertices[mesh.indices[face.first_index]];
+        const auto& b=mesh.vertices[mesh.indices[face.first_index+1]];
+        const auto& c=mesh.vertices[mesh.indices[face.first_index+2]];
+        const float abx=b.position.x-a.position.x, aby=b.position.y-a.position.y, abz=b.position.z-a.position.z;
+        const float acx=c.position.x-a.position.x, acy=c.position.y-a.position.y, acz=c.position.z-a.position.z;
+        const float nx=aby*acz-abz*acy, ny=abz*acx-abx*acz, nz=abx*acy-aby*acx;
+        assert(nx*a.normal.x+ny*a.normal.y+nz*a.normal.z > 0.0f);
     }
+    // A BSP face whose surfedge order opposes its oriented plane must be
+    // corrected before GPU back-face culling is applied.
+    auto reversed=tetrahedron();
+    put16(reversed.lump(goldsrc::bsp::LumpIndex::Faces).data,2,1);
+    assert(goldsrc::renderer::decompile_bsp(reversed,mesh,&error));
+    const auto& reversed_face=mesh.faces.front();
+    const auto& ra=mesh.vertices[mesh.indices[reversed_face.first_index]];
+    const auto& rb=mesh.vertices[mesh.indices[reversed_face.first_index+1]];
+    const auto& rc=mesh.vertices[mesh.indices[reversed_face.first_index+2]];
+    const float rnx=(rb.position.y-ra.position.y)*(rc.position.z-ra.position.z)-
+                    (rb.position.z-ra.position.z)*(rc.position.y-ra.position.y);
+    const float rny=(rb.position.z-ra.position.z)*(rc.position.x-ra.position.x)-
+                    (rb.position.x-ra.position.x)*(rc.position.z-ra.position.z);
+    const float rnz=(rb.position.x-ra.position.x)*(rc.position.y-ra.position.y)-
+                    (rb.position.y-ra.position.y)*(rc.position.x-ra.position.x);
+    assert(rnx*ra.normal.x+rny*ra.normal.y+rnz*ra.normal.z > 0.0f);
+
     auto broken=tetrahedron();
     auto& surf=broken.lump(goldsrc::bsp::LumpIndex::SurfEdges).data;
     put32(surf,0,0x7fffffffu);
