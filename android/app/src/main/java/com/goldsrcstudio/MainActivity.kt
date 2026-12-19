@@ -66,7 +66,8 @@ private class Grid2DView(
     private var selectedSegments = FloatArray(0)
     private val geometryPath = Path()
     private val selectedPath = Path()
-    private val gridLines = FloatArray(0)
+    private var gridLineBuffer = FloatArray(512)
+    private var gridFloatCount = 0
     private val selectedPaint = Paint().apply { color = Color.rgb(255, 190, 65); strokeWidth = 3f; style = Paint.Style.STROKE }
     private var zoom = 0.45f
     private var panX = 0f
@@ -152,25 +153,35 @@ private class Grid2DView(
         while (gridStep * zoom < 18f) gridStep *= 2f
         while (gridStep * zoom > 110f) gridStep *= 0.5f
 
-        val lines = ArrayList<Float>(256)
+        gridFloatCount = 0
+        fun addGridLine(x1: Float, y1: Float, x2: Float, y2: Float) {
+            if (gridFloatCount + 4 > gridLineBuffer.size) gridLineBuffer = gridLineBuffer.copyOf(gridLineBuffer.size * 2)
+            gridLineBuffer[gridFloatCount++] = x1
+            gridLineBuffer[gridFloatCount++] = y1
+            gridLineBuffer[gridFloatCount++] = x2
+            gridLineBuffer[gridFloatCount++] = y2
+        }
         val leftWorld = (0f - cx) / zoom
         val rightWorld = (width - cx) / zoom
         val bottomWorld = (cy - height) / zoom
         val topWorld = cy / zoom
         var gx = floor(leftWorld / gridStep) * gridStep
-        while (gx <= rightWorld && lines.size < 16000) {
+        var gridCount = 0
+        while (gx <= rightWorld && gridCount < 1200) {
             val x = cx + gx * zoom
-            lines.add(x); lines.add(0f); lines.add(x); lines.add(height.toFloat())
+            addGridLine(x, 0f, x, height.toFloat())
             gx += gridStep
+            gridCount++
         }
         var gy = floor(bottomWorld / gridStep) * gridStep
-        while (gy <= topWorld && lines.size < 32000) {
+        gridCount = 0
+        while (gy <= topWorld && gridCount < 1200) {
             val y = cy - gy * zoom
-            lines.add(0f); lines.add(y); lines.add(width.toFloat()); lines.add(y)
+            addGridLine(0f, y, width.toFloat(), y)
             gy += gridStep
+            gridCount++
         }
-        val grid = FloatArray(lines.size) { lines[it] }
-        canvas.drawLines(grid, minorGridPaint)
+        if (gridFloatCount > 0) canvas.drawLines(gridLineBuffer, 0, gridFloatCount, minorGridPaint)
 
         canvas.drawLine(cx, 0f, cx, height.toFloat(), xAxisPaint)
         canvas.drawLine(0f, cy, width.toFloat(), cy, yAxisPaint)
@@ -372,7 +383,7 @@ class MainActivity : Activity() {
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
                     val factor = detector.scaleFactor
-                    surface.queueEvent { nativeZoom(factor) }
+                    surface.queueEvent { nativeZoom(factor); surface.requestRender() }
                     return true
                 }
             })
@@ -388,7 +399,7 @@ class MainActivity : Activity() {
                         if (!cameraScaleDetector.isInProgress && event.pointerCount == 1) {
                             val dx = event.x - previousX
                             val dy = event.y - previousY
-                            queueEvent { nativeRotate(dx, dy) }
+                            queueEvent { nativeRotate(dx, dy); requestRender() }
                         }
                         previousX = event.x; previousY = event.y
                         return true
@@ -413,6 +424,7 @@ class MainActivity : Activity() {
                         else -> null
                     }
                     if (restoreError == null && (savedBsp != null || savedMap != null)) {
+                        surface.requestRender()
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe) }
                     } else if (restoreError != null) runOnUiThread { status.text = "Restore failed: $restoreError" }
@@ -425,7 +437,8 @@ class MainActivity : Activity() {
                 nativeDraw()
             }
         })
-        surface.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        surface.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        surface.requestRender()
 
         viewportGrid.addView(createPane("Top (X/Y)", topView))
         viewportGrid.addView(createPane("3D Camera", surface))
@@ -483,7 +496,7 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "Save MAP") { saveMap() }
         addToolbarButton(bar, "Transparent: ON") {
             showTransparentEntities = !showTransparentEntities
-            surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities) }
+            surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities); surface.requestRender() }
             status.text = if (showTransparentEntities) "Transparent entities visible." else "Transparent entities hidden."
         }
         val hint = TextView(this).apply {
@@ -589,6 +602,7 @@ class MainActivity : Activity() {
                 }
                 surface.queueEvent {
                     val error = nativeCreateBrush(values[1], values[2], values[3], values[0])
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe); status.text = "Created ${values[0]}-unit solid brush." }
@@ -618,6 +632,7 @@ class MainActivity : Activity() {
                 }
                 surface.queueEvent {
                     val error = nativeCreateEntity(classname, origin[0], origin[1], origin[2])
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe); status.text = "Created entity: $classname" }
@@ -656,6 +671,7 @@ class MainActivity : Activity() {
     private fun runHistoryCommand(undo: Boolean) {
         surface.queueEvent {
             val error = if (undo) nativeUndo() else nativeRedo()
+            if (error == null) surface.requestRender()
             if (error == null) {
                 val wireframe = nativeGetWireframe()
                 runOnUiThread {
@@ -674,6 +690,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Delete") { _, _ ->
                 surface.queueEvent {
                     val error = nativeDeleteSelection()
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe); status.text = "Selected object deleted." }
@@ -699,6 +716,7 @@ class MainActivity : Activity() {
                 if (key.isEmpty()) { showMessage("Property key cannot be empty."); return@setPositiveButton }
                 surface.queueEvent {
                     val error = nativeSetSelectedEntityProperty(key, value)
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe); status.text = "Updated entity property: $key" }
@@ -819,6 +837,7 @@ class MainActivity : Activity() {
                 loadedMapBytes = null
                 surface.queueEvent {
                     val error = nativeLoadBsp(bytes)
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread {
@@ -838,6 +857,7 @@ class MainActivity : Activity() {
                 loadedWadSnapshot = wadArray
                 surface.queueEvent {
                     val error = nativeLoadMap(bytes, wadArray)
+                    if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread {
