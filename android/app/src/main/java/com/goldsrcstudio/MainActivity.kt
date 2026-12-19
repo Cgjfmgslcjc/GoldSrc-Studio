@@ -48,7 +48,8 @@ private class Grid2DView(
     private val isBrushTool: () -> Boolean,
     private val isPanTool: () -> Boolean,
     private val isEntityTool: () -> Boolean,
-    private val onPick: (Float, Float) -> Unit,
+    private val onPick: (Float, Float, Boolean) -> Unit,
+    private val onSelectBox: (Int, Float, Float, Float, Float, Boolean) -> Unit,
     private val onPlaceEntity: (Int, Float, Float) -> Unit,
     private val onMoveSelected: (Int, Float, Float, Boolean) -> Unit,
     private val onMoveSelectedVertex: (Int, Float, Float, Float, Float, Float, Boolean) -> Unit,
@@ -91,6 +92,10 @@ private class Grid2DView(
         style = Paint.Style.STROKE
     }
     private var drawingBrush = false
+    private var marqueeSelecting = false
+    private var marqueeAdditive = false
+    private val marqueeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.argb(42,90,165,235); style=Paint.Style.FILL }
+    private val marqueeStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.rgb(105,180,245); style=Paint.Style.STROKE; strokeWidth=1.5f }
     private var movingSelection = false
     private var selectionMoved = false
     private var panning = false
@@ -293,6 +298,10 @@ private class Grid2DView(
         }
         canvas.restoreToCount(save)
 
+        if (marqueeSelecting) {
+            canvas.drawRect(min(downX,lastX),min(downY,lastY),max(downX,lastX),max(downY,lastY),marqueeFill)
+            canvas.drawRect(min(downX,lastX),min(downY,lastY),max(downX,lastX),max(downY,lastY),marqueeStroke)
+        }
         canvas.drawText("$horizontalName / $verticalName", 10f, height - 10f, textPaint)
         canvas.drawRect(Rect(0, 0, width, height), borderPaint)
     }
@@ -307,6 +316,8 @@ private class Grid2DView(
                 downX = event.x
                 downY = event.y
                 selectionMoved = false
+                marqueeSelecting = false
+                marqueeAdditive = event.isShiftPressed || event.isCtrlPressed
                 vertexMoved = false
                 activeVertex = -1
                 movingVertex = false
@@ -320,12 +331,11 @@ private class Grid2DView(
                         vertexWorldZ = selectedVertices[activeVertex * 3 + 2]
                     } else {
                         movingSelection = insideSelectedBrush(event.x, event.y)
-                        panning = !movingSelection
+                        panning = false
                         val cx = width * 0.5f + panX
                         val cy = height * 0.5f + panY
                         lastWorldH = snapWorld((event.x - cx) / zoom)
                         lastWorldV = snapWorld((cy - event.y) / zoom)
-                        onPick(lastWorldH, lastWorldV)
                     }
                 } else {
                     movingSelection = false
@@ -377,6 +387,8 @@ private class Grid2DView(
                                 else { vertexWorldY += dh; vertexWorldZ += dv }
                             }
                         }
+                    } else if (!isBrushTool() && !isPanTool() && !isEntityTool() && !movingSelection) {
+                        if (kotlin.math.abs(event.x-downX)+kotlin.math.abs(event.y-downY)>=8f) { marqueeSelecting=true; invalidate() }
                     } else if (panning || isPanTool()) {
                         panX += event.x - lastX
                         panY += event.y - lastY
@@ -429,6 +441,11 @@ private class Grid2DView(
                         invalidate()
                         if (kotlin.math.abs(h1 - h0) >= 8f && kotlin.math.abs(v1 - v0) >= 8f)
                             onCreateBrush(viewIndex, h0, v0, h1, v1)
+                    } else if (!isBrushTool() && !isPanTool() && !isEntityTool() && !movingVertex && !selectionMoved) {
+                        val cx=width*0.5f+panX; val cy=height*0.5f+panY
+                        val endH=snapWorld((event.x-cx)/zoom); val endV=snapWorld((cy-event.y)/zoom)
+                        if (marqueeSelecting) onSelectBox(viewIndex,lastWorldH,lastWorldV,endH,endV,marqueeAdditive)
+                        else onPick(lastWorldH,lastWorldV,marqueeAdditive)
                     } else if (isEntityTool() && !movingSelection) {
                         val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
                         if (distance < 8f) {
@@ -439,6 +456,7 @@ private class Grid2DView(
                     }
                 }
                 drawingBrush = false
+                marqueeSelecting = false
                 movingSelection = false
                 panning = false
                 movingVertex = false
@@ -449,6 +467,7 @@ private class Grid2DView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 drawingBrush = false
+                marqueeSelecting = false
                 movingSelection = false
                 panning = false
                 movingVertex = false
@@ -564,6 +583,9 @@ class MainActivity : Activity() {
     private var previousX = 0f
     private var previousY = 0f
     private var cameraMultiTouchGesture = false
+    private var cameraDragMoved = false
+    private var cameraDownX = 0f
+    private var cameraDownY = 0f
     private val wadFiles = ArrayList<ByteArray>()
     private var loadedMapBytes: ByteArray? = null
     private var loadedBspBytes: ByteArray? = null
@@ -605,7 +627,9 @@ class MainActivity : Activity() {
     external fun nativeZoom(factor: Float)
     external fun nativeSetShowTransparentEntities(show: Boolean)
     external fun nativeGetWireframe(): FloatArray
-    external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float): Long
+    external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float, additive: Boolean): Long
+    external fun nativeSelectOrthographicBox(view: Int, h0: Float, v0: Float, h1: Float, v1: Float, additive: Boolean): Int
+    external fun nativePick3D(x: Float, y: Float, additive: Boolean): Long
     external fun nativeGetSelectedWireframe(): FloatArray
     external fun nativeRelease()
 
@@ -630,17 +654,17 @@ class MainActivity : Activity() {
         val viewportGrid = QuadViewportLayout(this)
 
         topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
-            { h, v -> pickBrush(0, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { h, v, add -> pickBrush(0, h, v, add) }, { view, h0, v0, h1, v1, add -> selectBrushesInBox(view,h0,v0,h1,v1,add) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
-            { h, v -> pickBrush(1, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { h, v, add -> pickBrush(1, h, v, add) }, { view, h0, v0, h1, v1, add -> selectBrushesInBox(view,h0,v0,h1,v1,add) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 }, { activeTool == 1 }, { activeTool == 2 },
-            { h, v -> pickBrush(2, h, v) }, { view, h, v -> createEntityAt(view, h, v) },
+            { h, v, add -> pickBrush(2, h, v, add) }, { view, h0, v0, h1, v1, add -> selectBrushesInBox(view,h0,v0,h1,v1,add) }, { view, h, v -> createEntityAt(view, h, v) },
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
@@ -658,6 +682,8 @@ class MainActivity : Activity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         cameraMultiTouchGesture = false
+                        cameraDragMoved = false
+                        cameraDownX = event.x; cameraDownY = event.y
                         previousX = event.x
                         previousY = event.y
                         return true
@@ -671,7 +697,8 @@ class MainActivity : Activity() {
                             event.pointerCount == 1) {
                             val dx = event.x - previousX
                             val dy = event.y - previousY
-                            queueEvent { nativeRotate(dx, dy); requestRender() }
+                            if (kotlin.math.abs(event.x-cameraDownX)+kotlin.math.abs(event.y-cameraDownY)>8f) cameraDragMoved=true
+                            if (cameraDragMoved) queueEvent { nativeRotate(dx, dy); requestRender() }
                             previousX = event.x
                             previousY = event.y
                         }
@@ -685,10 +712,26 @@ class MainActivity : Activity() {
                         }
                         return true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        cameraMultiTouchGesture = false
+                    MotionEvent.ACTION_UP -> {
+                        if (!cameraMultiTouchGesture && !cameraDragMoved) {
+                            val additive=event.isShiftPressed || event.isCtrlPressed
+                            queueEvent {
+                                val selected=nativePick3D(event.x,event.y,additive)
+                                val outline=nativeGetSelectedWireframe()
+                                val tv=if(selected>=0L) nativeGetSelectedBrushVertices(0) else FloatArray(0)
+                                val fv=if(selected>=0L) nativeGetSelectedBrushVertices(1) else FloatArray(0)
+                                val sv=if(selected>=0L) nativeGetSelectedBrushVertices(2) else FloatArray(0)
+                                runOnUiThread {
+                                    topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                                    topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                                    status.text=if(selected<0L) "未选中实体块" else "已从 3D 视图选择实体块"
+                                }
+                            }
+                        }
+                        cameraMultiTouchGesture=false
                         return true
                     }
+                    MotionEvent.ACTION_CANCEL -> { cameraMultiTouchGesture=false; return true }
                 }
                 return true
             }
@@ -1205,10 +1248,10 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private fun pickBrush(view: Int, worldH: Float, worldV: Float) {
+    private fun pickBrush(view: Int, worldH: Float, worldV: Float, additive: Boolean = false) {
         surface.queueEvent {
-            val selected = nativePickOrthographic(view, worldH, worldV)
-            val outline = if (selected >= 0L) nativeGetSelectedWireframe() else FloatArray(0)
+            val selected = nativePickOrthographic(view, worldH, worldV, additive)
+            val outline = nativeGetSelectedWireframe()
             val topVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(0) else FloatArray(0)
             val frontVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(1) else FloatArray(0)
             val sideVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(2) else FloatArray(0)
@@ -1226,6 +1269,19 @@ class MainActivity : Activity() {
                     val brush = selected.toUInt()
                     status.text = "已选择实体块  |  实体 $entity  |  实体块 $brush  |  点击其他二维视图可切换选择"
                 }
+            }
+        }
+    }
+
+    private fun selectBrushesInBox(view: Int, h0: Float, v0: Float, h1: Float, v1: Float, additive: Boolean) {
+        surface.queueEvent {
+            val count=nativeSelectOrthographicBox(view,h0,v0,h1,v1,additive)
+            val outline=nativeGetSelectedWireframe()
+            val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+            runOnUiThread {
+                topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                status.text=if(count==0) "框选范围内没有实体块" else "已选择 $count 个实体块（Shift/Ctrl 可添加选择）"
             }
         }
     }
