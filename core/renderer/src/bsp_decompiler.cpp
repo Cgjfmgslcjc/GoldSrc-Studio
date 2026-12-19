@@ -246,9 +246,12 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
         face.texture_found=texture_index<mesh.textures.size();
         face.first_index=static_cast<std::uint32_t>(mesh.indices.size());
         for(std::size_t k=1;k+1<polygon.size();++k) {
-            const map::Vec3 tri[3]=reverse_winding
-                ? map::Vec3[3]{polygon[0],polygon[k+1],polygon[k]}
-                : map::Vec3[3]{polygon[0],polygon[k],polygon[k+1]};
+            map::Vec3 tri[3];
+            if (reverse_winding) {
+                tri[0]=polygon[0]; tri[1]=polygon[k+1]; tri[2]=polygon[k];
+            } else {
+                tri[0]=polygon[0]; tri[1]=polygon[k]; tri[2]=polygon[k+1];
+            }
             for(const auto& v:tri) {
                 const float u=(ti.axis[0][0]*v.x+ti.axis[0][1]*v.y+ti.axis[0][2]*v.z+ti.axis[0][3])/static_cast<float>(tw);
                 const float vv=(ti.axis[1][0]*v.x+ti.axis[1][1]*v.y+ti.axis[1][2]*v.z+ti.axis[1][3])/static_cast<float>(th);
