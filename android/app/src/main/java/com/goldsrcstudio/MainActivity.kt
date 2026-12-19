@@ -507,7 +507,7 @@ class MainActivity : Activity() {
             textSize = 11f
         }
         bar.addView(hint)
-        scroll.addView(bar, HorizontalScrollView.LayoutParams(-2, -1))
+        scroll.addView(bar, ViewGroup.LayoutParams(-2, -1))
         return scroll
     }
 
