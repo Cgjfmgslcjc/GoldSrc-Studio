@@ -462,6 +462,7 @@ private class Grid2DView(
                 movingVertex = false
                 activeVertex = -1
                 multiTouchGesture = false
+                invalidate()
                 performClick()
                 return true
             }
@@ -715,8 +716,10 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_UP -> {
                         if (!cameraMultiTouchGesture && !cameraDragMoved) {
                             val additive=event.isShiftPressed || event.isCtrlPressed
+                            val pickX=event.x
+                            val pickY=event.y
                             queueEvent {
-                                val selected=nativePick3D(event.x,event.y,additive)
+                                val selected=nativePick3D(pickX,pickY,additive)
                                 val outline=nativeGetSelectedWireframe()
                                 val tv=nativeGetSelectedBrushVertices(0)
                                 val fv=nativeGetSelectedBrushVertices(1)
