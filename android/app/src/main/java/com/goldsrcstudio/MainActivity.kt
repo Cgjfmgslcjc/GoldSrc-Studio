@@ -42,7 +42,7 @@ private class Grid2DView(
     private val viewIndex: Int,
     private val isBrushTool: () -> Boolean,
     private val onPick: (Float, Float) -> Unit,
-    private val onMoveSelected: (Int, Float, Float) -> Unit,
+    private val onMoveSelected: (Int, Float, Float, Boolean) -> Unit,
     private val onCreateBrush: (Int, Float, Float, Float, Float) -> Unit
 ) : View(context) {
     private val backgroundPaint = Paint().apply { color = Color.rgb(48, 51, 56) }
@@ -271,7 +271,7 @@ private class Grid2DView(
                         brushCurrentV = snapWorld((cy - event.y) / zoom)
                         invalidate()
                     } else if (movingSelection) {
-                        val distance = kotlin.math.hypot(event.x - downX, event.y - downY)
+                        val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
                         if (distance >= 8f) {
                             selectionMoved = true
                             val cx = width * 0.5f + panX
@@ -280,7 +280,7 @@ private class Grid2DView(
                             val worldV = snapWorld((cy - event.y) / zoom)
                             val deltaH = worldH - lastWorldH
                             val deltaV = worldV - lastWorldV
-                            if (deltaH != 0f || deltaV != 0f) onMoveSelected(viewIndex, deltaH, deltaV)
+                            if (deltaH != 0f || deltaV != 0f) onMoveSelected(viewIndex, deltaH, deltaV, !selectionMoved.also { selectionMoved = true })
                             lastWorldH = worldH
                             lastWorldV = worldV
                         }
@@ -456,7 +456,7 @@ class MainActivity : Activity() {
     external fun nativeLoadBsp(bspBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateBrushFromDrag(view: Int, h0: Float, v0: Float, h1: Float, v1: Float): String?
-    external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float): String?
+    external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
     external fun nativeGetEntityList(): String?
@@ -493,7 +493,7 @@ class MainActivity : Activity() {
         val viewportGrid = QuadViewportLayout(this)
 
         topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 },
-            { h, v -> pickBrush(0, h, v) }, { view, dh, dv -> moveSelectedBrush(view, dh, dv) },
+            { h, v -> pickBrush(0, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 },
             { h, v -> pickBrush(1, h, v) }, { view, dh, dv -> moveSelectedBrush(view, dh, dv) },
@@ -1029,10 +1029,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun moveSelectedBrush(view: Int, deltaH: Float, deltaV: Float) {
+    private fun moveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean) {
         if (loadedBspBytes != null) return
         surface.queueEvent {
-            val error = nativeMoveSelectedBrush(view, deltaH, deltaV)
+            val error = nativeMoveSelectedBrush(view, deltaH, deltaV, begin)
             if (error == null) surface.requestRender()
             val wireframe = if (error == null) nativeGetWireframe() else null
             val selected = if (error == null) nativeGetSelectedWireframe() else null
