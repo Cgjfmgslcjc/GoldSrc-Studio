@@ -622,6 +622,9 @@ class MainActivity : Activity() {
     external fun nativeGetEntityList(): String?
     external fun nativeSelectEntity(index: Int): String?
     external fun nativeDeleteSelection(): String?
+    external fun nativeCopySelection(): Int
+    external fun nativePasteSelection(): Int
+    external fun nativeDuplicateSelection(): Int
     external fun nativeUndo(): String?
     external fun nativeRedo(): String?
     external fun nativeSerializeMap(): String?
@@ -811,6 +814,9 @@ class MainActivity : Activity() {
         addToolbarMenu(menuBar, "编辑", listOf(
             "撤销" to { runHistoryCommand(true) },
             "重做" to { runHistoryCommand(false) },
+            "剪切/复制所选实体块" to { copySelection() },
+            "粘贴实体块" to { pasteSelection() },
+            "重复所选实体块" to { duplicateSelection() },
             "删除所选对象" to { deleteSelection() }
         ))
         addToolbarMenu(menuBar, "视图", listOf(
@@ -864,6 +870,9 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "缩放") { scaleSelectedBrushDialog() }
         addToolbarButton(bar, "旋转") { rotateSelectedBrushDialog() }
         addToolbarSeparator(bar)
+        addToolbarButton(bar, "复制") { copySelection() }
+        addToolbarButton(bar, "粘贴") { pasteSelection() }
+        addToolbarButton(bar, "重复") { duplicateSelection() }
         addToolbarButton(bar, "删除") { deleteSelection() }
         addToolbarButton(bar, "撤销") { runHistoryCommand(true) }
         addToolbarButton(bar, "重做") { runHistoryCommand(false) }
@@ -1136,6 +1145,67 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun refreshSelectionFromNative(message: String) {
+        surface.queueEvent {
+            val outline=nativeGetSelectedWireframe()
+            val tv=nativeGetSelectedBrushVertices(0)
+            val fv=nativeGetSelectedBrushVertices(1)
+            val sv=nativeGetSelectedBrushVertices(2)
+            val wire=nativeGetWireframe()
+            runOnUiThread {
+                nativeWireframeCache=wire
+                setMapWireframe(wire)
+                topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                status.text=message
+            }
+        }
+    }
+
+    private fun copySelection() {
+        surface.queueEvent {
+            val count=nativeCopySelection()
+            runOnUiThread { status.text=if(count>0) "已复制 $count 个实体块。" else "没有可复制的实体块。" }
+        }
+    }
+
+    private fun pasteSelection() {
+        if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读。"); return }
+        surface.queueEvent {
+            val count=nativePasteSelection()
+            if (count>0) surface.requestRender()
+            if (count>0) {
+                val wire=nativeGetWireframe(); val outline=nativeGetSelectedWireframe()
+                val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+                runOnUiThread {
+                    nativeWireframeCache=wire; setMapWireframe(wire)
+                    topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                    topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                    status.text="已粘贴 $count 个实体块。"
+                }
+            } else runOnUiThread { status.text="剪贴板为空，或粘贴失败。" }
+        }
+    }
+
+    private fun duplicateSelection() {
+        if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读。"); return }
+        surface.queueEvent {
+            val count=nativeDuplicateSelection()
+            if (count>0) surface.requestRender()
+            if (count>0) {
+                val wire=nativeGetWireframe(); val outline=nativeGetSelectedWireframe()
+                val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+                runOnUiThread {
+                    nativeWireframeCache=wire; setMapWireframe(wire)
+                    topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                    topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                    status.text="已重复 $count 个实体块，副本偏移 16 单位。"
+                }
+            } else runOnUiThread { status.text="请先选择可重复的实体块。" }
+        }
+    }
+
     private fun deleteSelection() {
         AlertDialog.Builder(this)
             .setTitle("删除所选对象？")
@@ -1147,7 +1217,13 @@ class MainActivity : Activity() {
                     if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
-                        runOnUiThread { setMapWireframe(wireframe); status.text = "已删除所选对象。" }
+                        val outline = nativeGetSelectedWireframe()
+                        runOnUiThread {
+                            nativeWireframeCache=wireframe; setMapWireframe(wireframe)
+                            topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                            topView.setSelectedVertices(FloatArray(0)); frontView.setSelectedVertices(FloatArray(0)); sideView.setSelectedVertices(FloatArray(0))
+                            status.text = "已删除所选对象。"
+                        }
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
