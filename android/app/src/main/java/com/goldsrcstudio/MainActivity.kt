@@ -24,6 +24,8 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ListView
+import android.widget.GridView
+import android.widget.BaseAdapter
 import android.widget.ScrollView
 import android.text.InputType
 import android.widget.LinearLayout
@@ -1414,100 +1416,188 @@ class MainActivity : Activity() {
         surface.queueEvent {
             val namesText = nativeGetTextureNames().orEmpty()
             runOnUiThread {
-                val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
                 if (names.isEmpty()) {
                     showMessage("当前没有可浏览的 WAD 纹理。请先通过“添加 WAD 贴图包”加载 WAD。")
                     return@runOnUiThread
                 }
-                val layout = LinearLayout(this).apply {
+
+                val dialog = android.app.Dialog(this)
+                val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.rgb(31, 34, 39)) }
+                val left = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(8), dp(12), dp(4))
+                    setBackgroundColor(Color.rgb(38, 41, 47))
+                    setPadding(dp(10), dp(8), dp(8), dp(8))
                 }
-                val preview = ImageView(this).apply {
-                    adjustViewBounds = true
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setBackgroundColor(Color.rgb(38, 41, 46))
+                val right = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.rgb(47, 50, 56))
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                 }
-                val selectedLabel = TextView(this).apply {
-                    text = "选择纹理查看预览；先在正交视图点选表面，再应用纹理。"
-                    setTextColor(Color.WHITE)
-                    textSize = 13f
-                    setPadding(0, dp(6), 0, dp(6))
+                val leftHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val close = TextView(this).apply {
+                    text = "×"; textSize = 30f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(62, 66, 73))
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(42))
+                    setOnClickListener { dialog.dismiss() }
                 }
-                val list = ListView(this).apply {
-                    adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, names)
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(190))
+                val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+                val title = TextView(this).apply { text = "WAD 纹理库"; textSize = 18f; setTextColor(Color.WHITE) }
+                val count = TextView(this).apply { text = "${names.size} 个纹理"; textSize = 12f; setTextColor(Color.LTGRAY) }
+                titleBlock.addView(title); titleBlock.addView(count)
+                leftHeader.addView(close); leftHeader.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+                left.addView(leftHeader, LinearLayout.LayoutParams(-1, dp(48)))
+
+                val selectedName = TextView(this).apply {
+                    text = "尚未选择纹理"; textSize = 19f; setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), dp(10))
                 }
-                layout.addView(preview, LinearLayout.LayoutParams(-1, dp(170)))
-                layout.addView(selectedLabel)
-                layout.addView(list)
-                var selectedName: String? = null
-                val dialog = AlertDialog.Builder(this)
-                    .setTitle("WAD 纹理浏览器")
-                    .setView(layout)
-                    .setNegativeButton("关闭", null)
-                    .setNeutralButton("刷新列表", null)
-                    .setPositiveButton("应用到选中面", null)
-                    .create()
-                list.setOnItemClickListener { _, _, position, _ ->
-                    selectedName = names[position]
-                    selectedLabel.text = selectedName
+                val previewFrame = FrameLayout(this).apply { setBackgroundColor(Color.rgb(27, 29, 33)) }
+                val selectedPreview = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER; adjustViewBounds = true
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                }
+                val previewHint = TextView(this).apply {
+                    text = "从左侧选择纹理"; textSize = 14f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                }
+                previewFrame.addView(selectedPreview, FrameLayout.LayoutParams(-1, -1))
+                previewFrame.addView(previewHint, FrameLayout.LayoutParams(-1, -1))
+                val dimensions = TextView(this).apply {
+                    text = "纹理尺寸：—"; textSize = 13f; setTextColor(Color.LTGRAY)
+                    setPadding(0, dp(10), 0, dp(4))
+                }
+                val description = TextView(this).apply {
+                    text = "点击左侧缩略图选择。确认后将纹理应用到当前选中的 MAP 表面。"
+                    textSize = 12f; setTextColor(Color.LTGRAY); setPadding(0, dp(4), 0, dp(10))
+                }
+                val confirm = Button(this).apply { text = "确认并应用到选中面"; isEnabled = false }
+                right.addView(selectedName, LinearLayout.LayoutParams(-1, dp(54)))
+                right.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+                right.addView(dimensions, LinearLayout.LayoutParams(-1, -2))
+                right.addView(description, LinearLayout.LayoutParams(-1, -2))
+                right.addView(confirm, LinearLayout.LayoutParams(-1, dp(52)))
+                val divider = View(this).apply { setBackgroundColor(Color.rgb(75, 79, 86)) }
+                root.addView(left, LinearLayout.LayoutParams(0, -1, 1.55f))
+                root.addView(divider, LinearLayout.LayoutParams(dp(1), -1))
+                root.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
+
+                val thumbnailCache = HashMap<String, Bitmap>()
+                val pending = HashSet<String>()
+                var currentSelection: String? = null
+                var dialogActive = true
+                lateinit var grid: GridView
+
+                fun decodePreview(data: IntArray?): Bitmap? {
+                    if (data == null || data.size < 3) return null
+                    val width = data[0]; val height = data[1]
+                    if (width <= 0 || height <= 0 || width > 1024 || height > 1024 || data.size != width * height + 2) return null
+                    return Bitmap.createBitmap(data, 2, width, width, height, Bitmap.Config.ARGB_8888)
+                }
+                fun requestTexture(name: String, thumbnail: Boolean) {
+                    if (thumbnail && (thumbnailCache.containsKey(name) || pending.contains(name))) return
+                    if (thumbnail) pending.add(name)
                     surface.queueEvent {
-                        val data = nativeGetTexturePreview(selectedName!!)
+                        val bitmap = decodePreview(nativeGetTexturePreview(name))
                         runOnUiThread {
-                            if (data == null || data.size < 3) {
-                                preview.setImageDrawable(null)
-                                selectedLabel.text = "${selectedName}（无法解码预览）"
-                            } else {
-                                val width = data[0]
-                                val height = data[1]
-                                if (width > 0 && height > 0 && data.size == width * height + 2) {
-                                    preview.setImageBitmap(Bitmap.createBitmap(data, 2, width, width, height, Bitmap.Config.ARGB_8888))
+                            if (thumbnail) pending.remove(name)
+                            if (!dialogActive) { bitmap?.recycle(); return@runOnUiThread }
+                            if (bitmap == null) {
+                                if (!thumbnail && currentSelection == name) {
+                                    previewHint.visibility = View.VISIBLE; previewHint.text = "无法解码该纹理"
                                 }
+                                return@runOnUiThread
+                            }
+                            if (thumbnail) {
+                                val thumb = Bitmap.createScaledBitmap(bitmap, 88, 88, false)
+                                if (thumb !== bitmap) bitmap.recycle()
+                                thumbnailCache[name] = thumb
+                                (grid.adapter as? BaseAdapter)?.notifyDataSetChanged()
+                            } else if (currentSelection == name) {
+                                selectedPreview.setImageBitmap(bitmap)
+                                previewHint.visibility = View.GONE
+                                dimensions.text = "纹理尺寸：${bitmap.width} × ${bitmap.height}"
+                            } else bitmap.recycle()
+                        }
+                    }
+                }
+
+                grid = GridView(this).apply {
+                    numColumns = 4; horizontalSpacing = dp(6); verticalSpacing = dp(6)
+                    stretchMode = GridView.STRETCH_COLUMN_WIDTH
+                    selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                    setPadding(dp(2), dp(8), dp(2), dp(4)); clipToPadding = false
+                }
+                grid.adapter = object : BaseAdapter() {
+                    override fun getCount(): Int = names.size
+                    override fun getItem(position: Int): Any = names[position]
+                    override fun getItemId(position: Int): Long = position.toLong()
+                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                        val tile = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                            setPadding(dp(4), dp(6), dp(4), dp(6))
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(Color.rgb(51, 55, 62)); cornerRadius = dp(4).toFloat()
+                            }
+                            val image = ImageView(this@MainActivity).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.rgb(29, 31, 35))
+                            }
+                            addView(image, LinearLayout.LayoutParams(-1, dp(76)))
+                            val label = TextView(this@MainActivity).apply {
+                                textSize = 10f; gravity = Gravity.CENTER
+                                setTextColor(Color.rgb(225, 228, 233)); maxLines = 2
+                                ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(5), 0, 0)
+                            }
+                            addView(label, LinearLayout.LayoutParams(-1, dp(34)))
+                        }
+                        val name = names[position]
+                        val image = tile.getChildAt(0) as ImageView
+                        val label = tile.getChildAt(1) as TextView
+                        label.text = name; image.setImageBitmap(thumbnailCache[name])
+                        if (!thumbnailCache.containsKey(name)) requestTexture(name, true)
+                        tile.setOnClickListener {
+                            currentSelection = name; selectedName.text = name
+                            selectedPreview.setImageDrawable(null)
+                            previewHint.visibility = View.VISIBLE; previewHint.text = "正在读取纹理……"
+                            dimensions.text = "纹理尺寸：读取中"; confirm.isEnabled = true
+                            requestTexture(name, false)
+                        }
+                        return tile
+                    }
+                }
+                left.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                confirm.setOnClickListener {
+                    val name = currentSelection ?: return@setOnClickListener
+                    confirm.isEnabled = false
+                    surface.queueEvent {
+                        val error = nativeApplyTextureToSelectedFace(name)
+                        if (error == null) surface.requestRender()
+                        val wireframe = if (error == null) nativeGetWireframe() else null
+                        val selected = if (error == null) nativeGetSelectedWireframe() else null
+                        val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+                        val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+                        val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
+                        runOnUiThread {
+                            confirm.isEnabled = true
+                            if (error != null) showMessage(error) else {
+                                nativeWireframeCache = wireframe!!
+                                topView.setWireframe(wireframe, false); frontView.setWireframe(wireframe, false); sideView.setWireframe(wireframe, false)
+                                topView.setSelectedWireframe(selected!!); frontView.setSelectedWireframe(selected); sideView.setSelectedWireframe(selected)
+                                topView.setSelectedVertices(topVertices!!); frontView.setSelectedVertices(frontVertices!!); sideView.setSelectedVertices(sideVertices!!)
+                                status.text = "已将纹理 $name 应用到选中的表面。"
+                                dialog.dismiss()
                             }
                         }
                     }
                 }
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                        dialog.dismiss()
-                        showTextureBrowser()
-                    }
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val name = selectedName
-                        if (name == null) {
-                            showMessage("请先选择纹理。")
-                            return@setOnClickListener
-                        }
-                        surface.queueEvent {
-                            val error = nativeApplyTextureToSelectedFace(name)
-                            if (error == null) surface.requestRender()
-                            val wireframe = if (error == null) nativeGetWireframe() else null
-                            val selected = if (error == null) nativeGetSelectedWireframe() else null
-                            val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
-                            val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
-                            val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
-                            runOnUiThread {
-                                if (error != null) showMessage(error)
-                                else {
-                                    nativeWireframeCache = wireframe!!
-                                    topView.setWireframe(wireframe, false)
-                                    frontView.setWireframe(wireframe, false)
-                                    sideView.setWireframe(wireframe, false)
-                                    topView.setSelectedWireframe(selected!!)
-                                    frontView.setSelectedWireframe(selected)
-                                    sideView.setSelectedWireframe(selected)
-                                    topView.setSelectedVertices(topVertices!!)
-                                    frontView.setSelectedVertices(frontVertices!!)
-                                    sideView.setSelectedVertices(sideVertices!!)
-                                    status.text = "已将纹理 $name 应用到选中的表面。"
-                                    dialog.dismiss()
-                                }
-                            }
-                        }
-                    }
+                dialog.setOnDismissListener {
+                    dialogActive = false
+                    thumbnailCache.values.forEach { if (!it.isRecycled) it.recycle() }
+                    selectedPreview.setImageDrawable(null)
                 }
+                dialog.setContentView(root)
                 dialog.show()
+                dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             }
         }
     }
