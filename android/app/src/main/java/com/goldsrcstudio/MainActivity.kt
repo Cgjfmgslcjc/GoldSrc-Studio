@@ -280,7 +280,11 @@ private class Grid2DView(
                             val worldV = snapWorld((cy - event.y) / zoom)
                             val deltaH = worldH - lastWorldH
                             val deltaV = worldV - lastWorldV
-                            if (deltaH != 0f || deltaV != 0f) onMoveSelected(viewIndex, deltaH, deltaV, !selectionMoved.also { selectionMoved = true })
+                            if (deltaH != 0f || deltaV != 0f) {
+                                val beginMove = !selectionMoved
+                                selectionMoved = true
+                                onMoveSelected(viewIndex, deltaH, deltaV, beginMove)
+                            }
                             lastWorldH = worldH
                             lastWorldV = worldV
                         }
