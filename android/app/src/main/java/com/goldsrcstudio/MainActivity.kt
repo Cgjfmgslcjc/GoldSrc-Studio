@@ -794,9 +794,6 @@ class MainActivity : Activity() {
             showMessage("BSP 导入为只读内容，请新建或打开 MAP 后再创建实体块。")
             return
         }
-        if (loadedMapBytes == null && status.text.toString().contains("空白 MAP").not()) {
-            // The native layer remains the source of truth; it will reject a missing editable MAP.
-        }
         surface.queueEvent {
             val error = nativeCreateBrushFromDrag(view, h0, v0, h1, v1)
             if (error == null) surface.requestRender()
