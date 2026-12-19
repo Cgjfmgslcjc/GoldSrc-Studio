@@ -242,6 +242,8 @@ class MainActivity : Activity() {
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
+    external fun nativeGetEntityList(): String?
+    external fun nativeSelectEntity(index: Int): String?
     external fun nativeSerializeMap(): String?
     external fun nativeZoom(factor: Float)
     external fun nativeSetShowTransparentEntities(show: Boolean)
@@ -381,6 +383,7 @@ class MainActivity : Activity() {
         }
         addToolbarButton(bar, "Add Brush") { createBrush() }
         addToolbarButton(bar, "Add Entity") { createEntityDialog() }
+        addToolbarButton(bar, "Entities") { showEntityList() }
         addToolbarButton(bar, "Properties") { editSelectedProperty() }
         addToolbarButton(bar, "Save MAP") { saveMap() }
         addToolbarButton(bar, "Transparent: ON") {
@@ -487,6 +490,32 @@ class MainActivity : Activity() {
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
+    }
+
+
+    private fun showEntityList() {
+        surface.queueEvent {
+            val raw = nativeGetEntityList().orEmpty()
+            val rows = raw.lines().filter { it.isNotBlank() }
+            runOnUiThread {
+                if (rows.isEmpty()) { showMessage("No MAP entities are available. Open a MAP file first."); return@runOnUiThread }
+                AlertDialog.Builder(this)
+                    .setTitle("Entities")
+                    .setItems(rows.toTypedArray()) { _, which ->
+                        surface.queueEvent {
+                            val error = nativeSelectEntity(which)
+                            val outline = if (error == null) nativeGetSelectedWireframe() else FloatArray(0)
+                            runOnUiThread {
+                                topView.setSelectedWireframe(outline)
+                                frontView.setSelectedWireframe(outline)
+                                sideView.setSelectedWireframe(outline)
+                                if (error == null) status.text = "Selected entity $which"
+                                else showMessage(error)
+                            }
+                        }
+                    }.setNegativeButton("Close", null).show()
+            }
+        }
     }
 
     private fun editSelectedProperty() {
