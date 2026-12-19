@@ -495,7 +495,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(54, 58, 64))
         }
         val title = TextView(this).apply {
-            text = "GOLDSRC STUDIO"
+            text = "GOLDSRC 地图编辑器"
             setTextColor(Color.WHITE)
             textSize = 13f
             letterSpacing = 0.06f
@@ -612,7 +612,7 @@ class MainActivity : Activity() {
     private fun createBrush() {
         val input = EditText(this).apply {
             setText("128 0 0 0")
-            hint = "size centerX centerY centerZ"
+            hint = "边长 中心X 中心Y 中心Z"
             inputType = InputType.TYPE_CLASS_TEXT
         }
         AlertDialog.Builder(this).setTitle("创建实体块")
