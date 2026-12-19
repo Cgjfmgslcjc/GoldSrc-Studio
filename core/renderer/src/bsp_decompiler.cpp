@@ -49,7 +49,8 @@ bool lump_records(const bsp::Document& d, bsp::LumpIndex id, std::size_t size,
 struct TextureInfo { float axis[2][4]{}; std::int32_t miptex=-1; };
 struct Plane { map::Vec3 normal; float distance=0; };
 struct BspTexture { std::string name; std::uint32_t width=64,height=64; std::size_t mesh_index=std::numeric_limits<std::size_t>::max(); };
-bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTexture>& textures,\n                     const material::Library* materials, Error* error) {
+bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTexture>& textures,
+                     const material::Library* materials, Error* error) {
     const auto& b=doc.lump(bsp::LumpIndex::Textures).data;
     if (b.empty()) return true;
     if (!range(b,0,4)) return fail(error,"BSP texture lump header is truncated.");
@@ -128,7 +129,8 @@ bool decode_textures(const bsp::Document& doc, Mesh& mesh, std::vector<BspTextur
 }
 }
 
-bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,\n                   const material::Library* materials) {
+bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
+                   const material::Library* materials) {
     if (doc.version()!=bsp::kBspVersion30)
         return fail(error,"Only GoldSrc BSP30 files can be decompiled.");
     const std::vector<std::uint8_t>* raw=nullptr;
