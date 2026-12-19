@@ -24,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ListView
+import android.widget.PopupWindow
 import android.widget.GridView
 import android.widget.BaseAdapter
 import android.widget.ScrollView
@@ -906,6 +907,8 @@ class MainActivity : Activity() {
         return container
     }
 
+    private var activeToolbarPopup: PopupWindow? = null
+
     private fun addToolbarMenu(
         parent: LinearLayout,
         label: String,
@@ -918,13 +921,79 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(230, 233, 238))
             setPadding(dp(12), 0, dp(12), 0)
             isClickable = true
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(label)
-                    .setItems(items.map { it.first }.toTypedArray()) { _, which ->
-                        items[which].second()
+            isFocusable = true
+            setOnClickListener { anchor ->
+                if (activeToolbarPopup?.isShowing == true) {
+                    activeToolbarPopup?.dismiss()
+                    if ((anchor.tag as? String) == label) {
+                        anchor.tag = null
+                        return@setOnClickListener
                     }
-                    .show()
+                }
+                anchor.tag = label
+                val menu = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(5), dp(5), dp(5), dp(5))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.rgb(43, 47, 53))
+                        cornerRadius = dp(5).toFloat()
+                        setStroke(dp(1), Color.rgb(83, 89, 98))
+                    }
+                    elevation = dp(10).toFloat()
+                }
+                items.forEachIndexed { index, entry ->
+                    val row = TextView(this@MainActivity).apply {
+                        text = entry.first
+                        gravity = Gravity.CENTER_VERTICAL
+                        textSize = 13f
+                        setTextColor(Color.rgb(232, 235, 240))
+                        setPadding(dp(14), 0, dp(22), 0)
+                        minWidth = dp(190)
+                        minHeight = dp(44)
+                        isClickable = true
+                        isFocusable = true
+                        setBackgroundColor(Color.TRANSPARENT)
+                        setOnClickListener {
+                            activeToolbarPopup?.dismiss()
+                            activeToolbarPopup = null
+                            anchor.tag = null
+                            entry.second()
+                        }
+                        setOnTouchListener { view, event ->
+                            if (event.action == MotionEvent.ACTION_DOWN) {
+                                view.setBackgroundColor(Color.rgb(68, 76, 87))
+                            } else if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
+                                view.setBackgroundColor(Color.TRANSPARENT)
+                            }
+                            false
+                        }
+                    }
+                    menu.addView(row, LinearLayout.LayoutParams(-1, dp(44)))
+                    if (index != items.lastIndex) {
+                        menu.addView(View(this@MainActivity).apply {
+                            setBackgroundColor(Color.rgb(65, 70, 78))
+                        }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+                            leftMargin = dp(8)
+                            rightMargin = dp(8)
+                        })
+                    }
+                }
+                val popup = PopupWindow(
+                    menu,
+                    dp(220),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    true
+                ).apply {
+                    setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                    isOutsideTouchable = true
+                    elevation = dp(12).toFloat()
+                    setOnDismissListener {
+                        if (activeToolbarPopup === this) activeToolbarPopup = null
+                        anchor.tag = null
+                    }
+                }
+                activeToolbarPopup = popup
+                popup.showAsDropDown(anchor, 0, 0, Gravity.START)
             }
         }
         parent.addView(item, LinearLayout.LayoutParams(-2, -1))
