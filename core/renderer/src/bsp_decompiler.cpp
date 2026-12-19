@@ -218,17 +218,45 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
             polygon.push_back(vertices[vindex]);
         }
         if(polygon.size()<3) continue;
-        // The surfedge loop is not guaranteed to have the same winding as the
-        // oriented BSP plane. Match triangle front faces to the plane normal so
-        // OpenGL back-face culling keeps the visible side of each world face.
-        const auto& wa=polygon[0];
-        const auto& wb=polygon[1];
-        const auto& wc=polygon[2];
-        const float winding_x=(wb.y-wa.y)*(wc.z-wa.z)-(wb.z-wa.z)*(wc.y-wa.y);
-        const float winding_y=(wb.z-wa.z)*(wc.x-wa.x)-(wb.x-wa.x)*(wc.z-wa.z);
-        const float winding_z=(wb.x-wa.x)*(wc.y-wa.y)-(wb.y-wa.y)*(wc.x-wa.x);
-        const bool reverse_winding =
-            winding_x*normal.x + winding_y*normal.y + winding_z*normal.z < 0.0f;
+        // Determine polygon orientation from its complete boundary, not the
+        // first three vertices: BSP faces may begin with collinear surfedges.
+        // Newell's method remains stable for such polygons.
+        map::Vec3 polygon_normal{};
+        for (std::size_t i=0;i<polygon.size();++i) {
+            const auto& a=polygon[i];
+            const auto& b=polygon[(i+1)%polygon.size()];
+            polygon_normal.x += (a.y-b.y)*(a.z+b.z);
+            polygon_normal.y += (a.z-b.z)*(a.x+b.x);
+            polygon_normal.z += (a.x-b.x)*(a.y+b.y);
+        }
+        const float polygon_area_normal =
+            polygon_normal.x*normal.x + polygon_normal.y*normal.y + polygon_normal.z*normal.z;
+        const float polygon_normal_length = std::sqrt(
+            polygon_normal.x*polygon_normal.x +
+            polygon_normal.y*polygon_normal.y +
+            polygon_normal.z*polygon_normal.z);
+        if (!std::isfinite(polygon_normal_length) || polygon_normal_length < 1e-5f ||
+            std::fabs(polygon_area_normal) < polygon_normal_length * 1e-5f)
+            continue;
+        const bool reverse_winding = polygon_area_normal < 0.0f;
+
+        // Choose a non-collinear fan origin. Starting at polygon[0] can create
+        // zero-area triangles when the first BSP surfedges lie on one line.
+        std::size_t fan_origin = 0;
+        float best_area = 0.0f;
+        for (std::size_t i=0;i<polygon.size();++i) {
+            const auto& a=polygon[i];
+            const auto& b=polygon[(i+1)%polygon.size()];
+            const auto& c=polygon[(i+2)%polygon.size()];
+            const float abx=b.x-a.x, aby=b.y-a.y, abz=b.z-a.z;
+            const float acx=c.x-a.x, acy=c.y-a.y, acz=c.z-a.z;
+            const float cx=aby*acz-abz*acy;
+            const float cy=abz*acx-abx*acz;
+            const float cz=abx*acy-aby*acx;
+            const float area=std::fabs(cx*normal.x+cy*normal.y+cz*normal.z);
+            if (area>best_area) { best_area=area; fan_origin=i; }
+        }
+        if (best_area < 1e-5f) continue;
         std::size_t texture_index=std::numeric_limits<std::size_t>::max();
         std::uint32_t tw=64,th=64;
         std::string texture_name="missing";
@@ -246,12 +274,17 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
         face.texture_found=texture_index<mesh.textures.size();
         face.first_index=static_cast<std::uint32_t>(mesh.indices.size());
         for(std::size_t k=1;k+1<polygon.size();++k) {
-            map::Vec3 tri[3];
-            if (reverse_winding) {
-                tri[0]=polygon[0]; tri[1]=polygon[k+1]; tri[2]=polygon[k];
-            } else {
-                tri[0]=polygon[0]; tri[1]=polygon[k]; tri[2]=polygon[k+1];
-            }
+            const auto& p0=polygon[fan_origin];
+            const auto& p1=polygon[(fan_origin+k)%polygon.size()];
+            const auto& p2=polygon[(fan_origin+k+1)%polygon.size()];
+            const float abx=p1.x-p0.x, aby=p1.y-p0.y, abz=p1.z-p0.z;
+            const float acx=p2.x-p0.x, acy=p2.y-p0.y, acz=p2.z-p0.z;
+            const float cx=aby*acz-abz*acy;
+            const float cy=abz*acx-abx*acz;
+            const float cz=abx*acy-aby*acx;
+            if (std::fabs(cx*normal.x+cy*normal.y+cz*normal.z) < 1e-5f) continue;
+            map::Vec3 tri[3] = {p0,p1,p2};
+            if (reverse_winding) std::swap(tri[1],tri[2]);
             for(const auto& v:tri) {
                 const float u=(ti.axis[0][0]*v.x+ti.axis[0][1]*v.y+ti.axis[0][2]*v.z+ti.axis[0][3])/static_cast<float>(tw);
                 const float vv=(ti.axis[1][0]*v.x+ti.axis[1][1]*v.y+ti.axis[1][2]*v.z+ti.axis[1][3])/static_cast<float>(th);
