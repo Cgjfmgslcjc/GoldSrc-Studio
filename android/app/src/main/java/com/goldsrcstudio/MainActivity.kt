@@ -924,11 +924,9 @@ class MainActivity : Activity() {
             isFocusable = true
             setOnClickListener { anchor ->
                 if (activeToolbarPopup?.isShowing == true) {
+                    val sameMenu = (anchor.tag as? String) == label
                     activeToolbarPopup?.dismiss()
-                    if ((anchor.tag as? String) == label) {
-                        anchor.tag = null
-                        return@setOnClickListener
-                    }
+                    if (sameMenu) return@setOnClickListener
                 }
                 anchor.tag = label
                 val menu = LinearLayout(this@MainActivity).apply {
