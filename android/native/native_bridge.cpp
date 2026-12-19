@@ -347,7 +347,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeGetTextureNames(JNIEnv* env, jobject) {
     const auto names = g_materials.texture_names();
     std::string output;
-    for (const auto& name : names) output += name + "\\n";
+    for (const auto& name : names) output += name + "\n";
     return env->NewStringUTF(output.c_str());
 }
 
@@ -573,6 +573,7 @@ bool rebuild_edited_map(std::string& error) {
     g_selected_wireframe.clear();
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_face = std::numeric_limits<std::size_t>::max();
     build_wireframe(g_mesh);
     if (!g_mesh.vertices.empty()) {
         goldsrc::map::Vec3 lo=g_mesh.vertices.front().position, hi=lo;
