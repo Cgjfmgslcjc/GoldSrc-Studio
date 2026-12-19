@@ -29,16 +29,16 @@ GoldSrc BSP is the common map format. Xash3D is treated as a compatible runtime 
 ## Planned modules
 
 - `core/bsp` — BSP versions, lump directory, parsing, validation and serialization.
-- `core/map` — legacy and Valve 220 MAP parsing, brush/face/entity representation and serialization (initial implementation committed).
-- `core/wad` — WAD3 archive parsing, miptex decoding and indexed palette extraction (initial implementation committed).
+- `core/map` — legacy and Valve 220 MAP parsing, brush/face/entity representation and serialization.
+- `core/wad` — WAD3 archive parsing, miptex decoding and indexed palette extraction.
 - `core/model` — MDL parsing and model data structures.
 - `core/smd` — SMD import/export.
-- `core/geometry` — convex Brush plane intersection, vertex reconstruction and outward polygon winding (initial implementation committed).
-- `core/material` — mounts multiple WAD archives, resolves texture names case-insensitively, applies later-WAD override priority and binds MAP brush faces to texture locations.
-- `core/renderer` — converts MAP convex brushes into indexed triangle meshes with per-face normals, UVs, WAD palette textures and masked-texture alpha; also provides camera matrices, screen rays and CPU face picking.
+- `core/geometry` — convex Brush plane intersection, vertex reconstruction and outward polygon winding.
+- `core/material` — multiple WAD archive mounts, texture-name resolution and MAP face material binding.
+- `core/renderer` — CPU mesh generation, material resolution, camera matrices, screen rays and picking.
 - `compiler` — map and model compilation adapters.
 - `renderer` — shared 3D viewport and selection/picking.
-- `android` — landscape Hammer-style four-pane workspace: Top, Front and Side orthographic grid views plus a textured OpenGL ES 3 camera view; JNI provides shared MAP brush wireframe projections, with pan/zoom in the 2D panes.
+- `android` — landscape four-pane editing workspace and touch-oriented Hammer-style UI.
 
 ## Source audit
 
@@ -46,8 +46,39 @@ The first source-level audit of Hammer/Sledge, Hammertime, MilkShape-compatible 
 
 ## Initial milestone
 
-The BSP30 header/lump parser and entity-lump editing API are present. The MAP core parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments. The WAD3 core reads archive directories and decodes embedded miptex base images plus RGB palettes. The MAP and WAD3 modules have synthetic fixture and malformed-input tests. The geometry module reconstructs convex brushes from face planes and normalizes polygon winding. All three modules build and pass their GitHub Actions tests (run #25). This is still a file-core foundation, not yet a functional map editor. The material library now connects MAP face texture names to mounted WAD3 archives; later-loaded WADs override earlier ones. It returns stable archive/entry locations and can decode a resolved texture. The renderer core now generates CPU-side triangle meshes from MAP brushes, resolves WAD materials, converts indexed palettes to RGBA and supports `{` masked-texture transparency. Valve 220 UV axes are applied directly; legacy UVs currently use a stable normal-derived planar projection, not exact Hammer legacy axis selection. The viewport foundation now provides OpenGL-compatible camera matrices, screen-coordinate rays and nearest-triangle face picking. The Android app now has a landscape Hammer-inspired four-pane workspace: Top (X/Y), Front (X/Z), Side (Y/Z) orthographic views and a textured 3D camera. The three 2D views draw the loaded MAP brush outlines from native mesh data, with independent pan/zoom and fit-to-map behavior. The 3D pane uses a GLES 3 draw backend with RGBA texture upload, depth-tested opaque/masked rendering and drag-to-orbit controls. Android's Storage Access Framework can select one MAP file and multiple WAD archives; JNI passes them into the C++ MAP/WAD/material/renderer pipeline. The Android debug-APK workflow targets arm64-v8a, armeabi-v7a and x86_64. Remaining viewport work includes BSP surface extraction, selection/editing tools, texture deduplication and device testing.
+The BSP30 header/lump parser and entity-lump editing API are present. The MAP core parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments. The WAD3 core reads archive directories and decodes embedded miptex base images plus RGB palettes. The MAP and WAD3 modules have synthetic fixture and malformed-input tests. The geometry module reconstructs convex brushes from face planes and normalizes polygon winding. The material library connects MAP face texture names to mounted WAD3 archives; later-loaded WADs override earlier ones. The renderer core generates CPU-side triangle meshes from MAP brushes, resolves WAD materials, converts indexed palettes to RGBA and supports masked-texture transparency. The viewport foundation provides camera matrices, screen-coordinate rays and triangle picking.
 
-## Status
+## Current implementation status (2026-12-19)
 
-Repository bootstrap and first BSP foundation are committed. Source audit is complete at the initial review level. The Android application is locked to landscape and now presents a Hammer-style four-pane workspace. MAP files and WAD3 archives can be selected through Android's system file picker; the 3D pane renders textured brush geometry and the Top/Front/Side panes show projected brush outlines with pan/zoom. Full editing tools, BSP-to-surface rendering, device testing, and release packaging are still pending. A Linux GitHub Actions CMake/CTest workflow is active. The expanded BSP + MAP + WAD3 + geometry build and tests passed in GitHub Actions (run #25); material integration and the first renderer mesh-generation tests are registered in CI; the renderer cache, index-safety and viewport foundation tests are registered in CI; see the latest Actions run for their result.
+### Implemented
+
+- **MAP workflow:** parse, edit and serialize legacy and Valve 220 MAP files; create, select, move, resize, rotate and vertex-edit brush geometry; save MAP files.
+- **BSP inspection:** parse BSP30 and extract/render map surfaces for read-only inspection. Direct BSP editing and safe BSP serialization are not implemented yet.
+- **WAD3 browser:** read WAD3 archives, decode miptex and palette data, mount multiple WADs, resolve texture overrides and bind materials to brush faces. A dedicated full-screen texture browser supports browsing, previewing and applying a selected texture to a face.
+- **Viewport:** landscape four-pane workspace with Top, Front, Side orthographic views and a textured OpenGL ES 3 3D view. Includes pan/zoom, fit-to-map, orbit, brush selection, 2D box selection, multi-selection and 3D picking.
+- **Editing operations:** brush creation and transforms, vertex adjustment, point-entity creation, entity list and key/value property editing, delete, copy, paste, duplicate, undo and redo.
+- **Android integration:** native C++ core connected to the Android UI through JNI; Android Storage Access Framework is used to select MAP and WAD files.
+- **Top menu UI:** the File, Edit, View and Tools menus use custom anchored dropdown panels rather than Android's native item-list dialogs. The lower shortcut toolbar remains a direct-action toolbar and was not changed as part of this menu update.
+
+### Known limitations / not implemented
+
+- BSP maps are currently inspection-only; editing BSP geometry and writing modified BSP files are not available.
+- Full Hammer parity is not yet achieved. Face Tool and UV editing, clipping, hollow/carve, grouping and VisGroups, FGD-driven entity definitions and typed property editors still need implementation.
+- MAP compilation and a complete in-app compile/run workflow are not yet integrated.
+- Model workflows (MDL editing, SMD import/export, QC compilation, skeleton and animation editing) remain planned.
+- Device-level testing across different Android devices and screen sizes remains necessary.
+
+### Latest verified build
+
+- Latest source commit: `d66169569123db7fdd006286f5a4002bf7cd4beb` — `Fix selected brush bounds refresh compilation`.
+- Android Build workflow run **#127**: passed, including debug APK build and artifact upload.
+- Core Tests workflow run **#208**: passed, including build and test steps.
+- The custom top-menu dropdown implementation and its toggle/switch behavior are included in the verified source revision.
+
+### Next development focus
+
+Continue bringing the Android editor closer to the actual Hammer workflow. Prioritize the missing editing tools and entity-definition pipeline while keeping the existing MAP/WAD/viewport workflows stable. Update this section in the same change whenever implementation progress or verified CI status changes.
+
+## Development status policy
+
+This README is the handoff record for continuing work across conversations. After every source-code modification, update the current implementation status, limitations and next focus here in the same change. Record only features that are actually implemented and CI results that have been verified; do not describe planned or partially implemented features as complete.
