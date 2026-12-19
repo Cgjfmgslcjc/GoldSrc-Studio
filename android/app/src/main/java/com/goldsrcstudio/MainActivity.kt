@@ -714,7 +714,7 @@ class MainActivity : Activity() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!cameraMultiTouchGesture && !cameraDragMoved) {
+                        if (activeTool == 0 && !cameraMultiTouchGesture && !cameraDragMoved) {
                             val additive=event.isShiftPressed || event.isCtrlPressed
                             val pickX=event.x
                             val pickY=event.y
