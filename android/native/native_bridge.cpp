@@ -529,3 +529,19 @@ Java_com_goldsrcstudio_MainActivity_nativeSelectEntity(JNIEnv* env,jobject,jint 
     }
     return nullptr;
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
+    if (!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
+    if (g_selected_entity >= g_document.entities.size())
+        return env->NewStringUTF("Nothing is selected.");
+    auto& entity = g_document.entities[g_selected_entity];
+    if (g_selected_brush < entity.brushes.size()) {
+        entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
+    } else {
+        g_document.entities.erase(g_document.entities.begin() + static_cast<std::ptrdiff_t>(g_selected_entity));
+    }
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
