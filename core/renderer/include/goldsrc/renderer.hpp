@@ -44,6 +44,7 @@ struct RenderFace {
     std::size_t face_index = 0;
     std::size_t texture_index = std::numeric_limits<std::size_t>::max();
     bool texture_found = false;
+    float opacity = 1.0f;
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
 };
