@@ -363,7 +363,8 @@ class MainActivity : Activity() {
     external fun nativeResize(width: Int, height: Int)
     external fun nativeDraw()
     external fun nativeRotate(dx: Float, dy: Float)
-    external fun nativeNewMap(): String?\n    external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
+    external fun nativeNewMap(): String?
+    external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeLoadBsp(bspBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
@@ -516,6 +517,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(38, 41, 46))
         }
         addToolbarMenu(menuBar, "文件", listOf(
+            "新建 MAP" to { createNewMap() },
             "打开 MAP" to { chooseMap() },
             "打开 BSP" to { chooseBsp() },
             "添加 WAD 贴图包" to { chooseWads() },
@@ -559,7 +561,8 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(2), dp(4), dp(2))
             setBackgroundColor(Color.rgb(54, 58, 64))
         }
-        addToolbarButton(bar, "新建") { createNewMap() }\n        addToolbarButton(bar, "MAP") { chooseMap() }
+        addToolbarButton(bar, "新建") { createNewMap() }
+        addToolbarButton(bar, "MAP") { chooseMap() }
         addToolbarButton(bar, "BSP") { chooseBsp() }
         addToolbarButton(bar, "WAD") { chooseWads() }
         addToolbarButton(bar, "适配") {
@@ -895,7 +898,31 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun createNewMap() {\n        AlertDialog.Builder(this)\n            .setTitle("新建 MAP 地图")\n            .setMessage("将创建一个空白 GoldSrc MAP 文档，包含 worldspawn。当前未保存的编辑不会保留。")\n            .setNegativeButton("取消", null)\n            .setPositiveButton("新建") { _, _ ->\n                surface.queueEvent {\n                    val error = nativeNewMap()\n                    if (error == null) surface.requestRender()\n                    val wireframe = if (error == null) nativeGetWireframe() else null\n                    runOnUiThread {\n                        if (error != null) {\n                            showMessage(localizeMessage(error))\n                        } else {\n                            loadedMapBytes = null\n                            loadedBspBytes = null\n                            setMapWireframe(wireframe ?: FloatArray(0))\n                            status.text = "已创建空白 MAP。可以创建实体块或点实体，然后保存为 .map 文件。"\n                        }\n                    }\n                }\n            }.show()\n    }\n\n    private fun chooseMap() {
+    private fun createNewMap() {
+        AlertDialog.Builder(this)
+            .setTitle("新建 MAP 地图")
+            .setMessage("将创建一个空白 GoldSrc MAP 文档，包含 worldspawn。当前未保存的编辑不会保留。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("新建") { _, _ ->
+                surface.queueEvent {
+                    val error = nativeNewMap()
+                    if (error == null) surface.requestRender()
+                    val wireframe = if (error == null) nativeGetWireframe() else null
+                    runOnUiThread {
+                        if (error != null) {
+                            showMessage(localizeMessage(error))
+                        } else {
+                            loadedMapBytes = null
+                            loadedBspBytes = null
+                            setMapWireframe(wireframe ?: FloatArray(0))
+                            status.text = "已创建空白 MAP。可以创建实体块或点实体，然后保存为 .map 文件。"
+                        }
+                    }
+                }
+            }.show()
+    }
+
+    private fun chooseMap() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
