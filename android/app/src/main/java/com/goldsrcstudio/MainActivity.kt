@@ -231,6 +231,7 @@ class MainActivity : Activity() {
     private val requestSave = 1004
     private var pendingSaveText: String? = null
     private lateinit var cameraScaleDetector: ScaleGestureDetector
+    private var showTransparentEntities = true
 
     external fun nativeInitialize(): String?
     external fun nativeResize(width: Int, height: Int)
@@ -243,6 +244,7 @@ class MainActivity : Activity() {
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
     external fun nativeSerializeMap(): String?
     external fun nativeZoom(factor: Float)
+    external fun nativeSetShowTransparentEntities(show: Boolean)
     external fun nativeGetWireframe(): FloatArray
     external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float): Long
     external fun nativeGetSelectedWireframe(): FloatArray
@@ -381,6 +383,11 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "Add Entity") { createEntityDialog() }
         addToolbarButton(bar, "Properties") { editSelectedProperty() }
         addToolbarButton(bar, "Save MAP") { saveMap() }
+        addToolbarButton(bar, "Transparent: ON") {
+            showTransparentEntities = !showTransparentEntities
+            surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities) }
+            status.text = if (showTransparentEntities) "Transparent entities visible." else "Transparent entities hidden."
+        }
         val spacer = View(this)
         bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
         val hint = TextView(this).apply {
