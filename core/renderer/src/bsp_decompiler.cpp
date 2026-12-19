@@ -218,6 +218,17 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
             polygon.push_back(vertices[vindex]);
         }
         if(polygon.size()<3) continue;
+        // The surfedge loop is not guaranteed to have the same winding as the
+        // oriented BSP plane. Match triangle front faces to the plane normal so
+        // OpenGL back-face culling keeps the visible side of each world face.
+        const auto& wa=polygon[0];
+        const auto& wb=polygon[1];
+        const auto& wc=polygon[2];
+        const float winding_x=(wb.y-wa.y)*(wc.z-wa.z)-(wb.z-wa.z)*(wc.y-wa.y);
+        const float winding_y=(wb.z-wa.z)*(wc.x-wa.x)-(wb.x-wa.x)*(wc.z-wa.z);
+        const float winding_z=(wb.x-wa.x)*(wc.y-wa.y)-(wb.y-wa.y)*(wc.x-wa.x);
+        const bool reverse_winding =
+            winding_x*normal.x + winding_y*normal.y + winding_z*normal.z < 0.0f;
         std::size_t texture_index=std::numeric_limits<std::size_t>::max();
         std::uint32_t tw=64,th=64;
         std::string texture_name="missing";
@@ -235,7 +246,9 @@ bool decompile_bsp(const bsp::Document& doc, Mesh& out, Error* error,
         face.texture_found=texture_index<mesh.textures.size();
         face.first_index=static_cast<std::uint32_t>(mesh.indices.size());
         for(std::size_t k=1;k+1<polygon.size();++k) {
-            const map::Vec3 tri[3]={polygon[0],polygon[k],polygon[k+1]};
+            const map::Vec3 tri[3]=reverse_winding
+                ? map::Vec3[3]{polygon[0],polygon[k+1],polygon[k]}
+                : map::Vec3[3]{polygon[0],polygon[k],polygon[k+1]};
             for(const auto& v:tri) {
                 const float u=(ti.axis[0][0]*v.x+ti.axis[0][1]*v.y+ti.axis[0][2]*v.z+ti.axis[0][3])/static_cast<float>(tw);
                 const float vv=(ti.axis[1][0]*v.x+ti.axis[1][1]*v.y+ti.axis[1][2]*v.z+ti.axis[1][3])/static_cast<float>(th);
