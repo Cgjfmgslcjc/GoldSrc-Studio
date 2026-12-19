@@ -1,5 +1,6 @@
 #include "goldsrc/material.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace goldsrc::material {
@@ -30,6 +31,18 @@ bool Library::add_archive(const std::string& source_name, wad::Archive archive) 
 
 const std::string& Library::archive_name(std::size_t index) const {
     return archives_.at(index).source_name;
+}
+
+std::vector<std::string> Library::texture_names() const {
+    std::vector<std::string> names;
+    for (const auto& mounted : archives_) {
+        for (const auto& entry : mounted.archive.entries()) {
+            if (entry.is_mip_texture() && !entry.name.empty()) names.push_back(entry.name);
+        }
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
 }
 
 bool Library::find_texture(const std::string& name, TextureLocation& out) const {
