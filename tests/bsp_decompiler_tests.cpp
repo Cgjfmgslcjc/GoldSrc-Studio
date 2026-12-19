@@ -122,7 +122,7 @@ int main() {
     auto collinear=collinear_first_face();
     assert(goldsrc::renderer::decompile_bsp(collinear,mesh,&error));
     assert(mesh.faces.size()==1);
-    assert(mesh.faces.front().index_count==9);
+    assert(mesh.faces.front().index_count==6); // two non-degenerate triangles cover the rectangle
     for(std::size_t i=0;i<mesh.faces.front().index_count;i+=3) {
         const auto base=mesh.faces.front().first_index+i;
         const auto& a=mesh.vertices[mesh.indices[base]];
