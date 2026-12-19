@@ -29,9 +29,11 @@ in vec2 vUv;
 uniform sampler2D uTexture;
 uniform bool uUseTexture;
 uniform vec4 uColor;
+uniform float uOpacity;
 out vec4 outColor;
 void main() {
     outColor = uUseTexture ? texture(uTexture, vUv) : uColor;
+    outColor.a *= uOpacity;
 })";
 
 GLuint compile_shader(GLenum type, const char* source, std::string& error) {
@@ -88,6 +90,7 @@ bool GlesViewport::initialize(std::string& error) {
     use_texture_location_ = glGetUniformLocation(program_, "uUseTexture");
     color_location_ = glGetUniformLocation(program_, "uColor");
     sampler_location_ = glGetUniformLocation(program_, "uTexture");
+    opacity_location_ = glGetUniformLocation(program_, "uOpacity");
     glGenVertexArrays(1, &vertex_array_);
     glGenBuffers(1, &vertex_buffer_);
     glGenBuffers(1, &index_buffer_);
@@ -205,8 +208,11 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
             const std::uint64_t face_end = static_cast<std::uint64_t>(face.first_index) + face.index_count;
             if (face.index_count % 3 != 0 || face_end > static_cast<std::uint64_t>(index_count_)) continue;
             const bool has_texture = face.texture_found && face.texture_index < textures_.size();
-            const bool transparent = has_texture && textures_[face.texture_index].transparent;
+            const bool entity_transparent = face.opacity < 0.999f;
+            if (entity_transparent && !show_transparent_entities_) continue;
+            const bool transparent = entity_transparent || (has_texture && textures_[face.texture_index].transparent);
             if (static_cast<int>(transparent) != transparent_pass) continue;
+            glUniform1f(opacity_location_, face.opacity);
             if (has_texture) {
                 glUniform1i(use_texture_location_, GL_TRUE);
                 glBindTexture(GL_TEXTURE_2D, textures_[face.texture_index].id);
