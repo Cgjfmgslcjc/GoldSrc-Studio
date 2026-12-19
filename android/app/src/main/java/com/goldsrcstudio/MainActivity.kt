@@ -41,6 +41,7 @@ private class Grid2DView(
     private val verticalName: String,
     private val viewIndex: Int,
     private val isBrushTool: () -> Boolean,
+    private val isPanTool: () -> Boolean,
     private val onPick: (Float, Float) -> Unit,
     private val onMoveSelected: (Int, Float, Float, Boolean) -> Unit,
     private val onCreateBrush: (Int, Float, Float, Float, Float) -> Unit
@@ -235,7 +236,7 @@ private class Grid2DView(
                 lastY = event.y
                 downX = event.x
                 downY = event.y
-                movingSelection = !isBrushTool()
+                movingSelection = !isBrushTool() && !isPanTool()
                 selectionMoved = false
                 if (movingSelection) {
                     val cx = width * 0.5f + panX
@@ -269,6 +270,10 @@ private class Grid2DView(
                         val cy = height * 0.5f + panY
                         brushCurrentH = snapWorld((event.x - cx) / zoom)
                         brushCurrentV = snapWorld((cy - event.y) / zoom)
+                        invalidate()
+                    } else if (isPanTool()) {
+                        panX += event.x - lastX
+                        panY += event.y - lastY
                         invalidate()
                     } else if (movingSelection) {
                         val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
@@ -495,13 +500,13 @@ class MainActivity : Activity() {
         workspace.addView(toolPanel, LinearLayout.LayoutParams(dp(46), -1))
         val viewportGrid = QuadViewportLayout(this)
 
-        topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 },
+        topView = Grid2DView(this, 0, 1, "X", "Y", 0, { activeTool == 3 }, { activeTool == 1 },
             { h, v -> pickBrush(0, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
-        frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 },
+        frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 }, { activeTool == 1 },
             { h, v -> pickBrush(1, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
-        sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 },
+        sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 }, { activeTool == 1 },
             { h, v -> pickBrush(2, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         cameraScaleDetector = ScaleGestureDetector(this,
@@ -782,7 +787,7 @@ class MainActivity : Activity() {
                 textSize = 10f
                 setTextColor(if (index == activeTool) Color.WHITE else Color.rgb(190, 196, 204))
                 setBackgroundColor(if (index == activeTool) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
-                isClickable = index == 0 || index == 3
+                isClickable = index == 0 || index == 1 || index == 3
                 setOnClickListener {
                     activeTool = index
                     for (i in 0 until toolButtons.childCount) {
@@ -792,8 +797,11 @@ class MainActivity : Activity() {
                         (toolButtons.getChildAt(i) as TextView).setTextColor(
                             if (selected) Color.WHITE else Color.rgb(190, 196, 204))
                     }
-                    status.text = if (activeTool == 3) "实体块工具：在任意二维视图中拖动矩形创建实体块（16 单位网格吸附）。"
-                                  else "选择工具：点击二维视图中的实体块以选择。"
+                    status.text = when (activeTool) {
+                        3 -> "实体块工具：在任意二维视图中拖动矩形创建实体块（16 单位网格吸附）。"
+                        1 -> "视图移动工具：拖动二维视图以平移工作区。"
+                        else -> "选择工具：点击实体块选中，拖动选中实体块即可移动。"
+                    }
                 }
             }
             toolButtons.addView(button, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(3) })
