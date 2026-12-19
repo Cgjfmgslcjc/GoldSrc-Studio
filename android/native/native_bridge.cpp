@@ -300,7 +300,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     const float dx = maximum.x-minimum.x, dy = maximum.y-minimum.y, dz = maximum.z-minimum.z;
     const float radius = std::max(64.0f, std::sqrt(dx*dx+dy*dy+dz*dz)*0.5f);
     g_camera.target = center;
-    g_orbit_initialized = false;
+    g_view_initialized = false;
     g_camera.position = {center.x+radius*1.8f, center.y-radius*1.8f, center.z+radius*1.35f};
     g_camera.up = {0,0,1};
     g_camera.near_clip = std::max(0.1f, radius/1000.0f);
