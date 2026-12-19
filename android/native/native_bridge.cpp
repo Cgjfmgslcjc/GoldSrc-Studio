@@ -700,11 +700,12 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstri
     goldsrc::map::Entity entity; entity.set_property("classname",name);
     entity.set_property("origin",std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z));
     g_document.entities.push_back(std::move(entity));
-    g_selected_entity = g_document.entities.size() - 1;
-    g_selected_brush = std::numeric_limits<std::size_t>::max();
-    g_selected_wireframe.clear();
+    const std::size_t new_entity_index = g_document.entities.size() - 1;
     std::string error;
     if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_selected_entity = new_entity_index;
+    g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
     return nullptr;
 }
 
