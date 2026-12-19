@@ -326,9 +326,12 @@ private class Grid2DView(
                         if (kotlin.math.abs(h1 - h0) >= 8f && kotlin.math.abs(v1 - v0) >= 8f)
                             onCreateBrush(viewIndex, h0, v0, h1, v1)
                     } else if (isEntityTool() && !movingSelection) {
-                        val cx = width * 0.5f + panX
-                        val cy = height * 0.5f + panY
-                        onPlaceEntity(viewIndex, snapWorld((event.x - cx) / zoom), snapWorld((cy - event.y) / zoom))
+                        val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
+                        if (distance < 8f) {
+                            val cx = width * 0.5f + panX
+                            val cy = height * 0.5f + panY
+                            onPlaceEntity(viewIndex, snapWorld((event.x - cx) / zoom), snapWorld((cy - event.y) / zoom))
+                        }
                     }
                 }
                 drawingBrush = false
