@@ -465,6 +465,8 @@ class MainActivity : Activity() {
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateBrushFromDrag(view: Int, h0: Float, v0: Float, h1: Float, v1: Float): String?
     external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean): String?
+    external fun nativeScaleSelectedBrush(scaleX: Float, scaleY: Float, scaleZ: Float): String?
+    external fun nativeRotateSelectedBrush(degrees: Float): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
     external fun nativeGetEntityList(): String?
@@ -679,6 +681,8 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "实体") { createEntityDialog() }
         addToolbarButton(bar, "列表") { showEntityList() }
         addToolbarButton(bar, "属性") { editSelectedProperty() }
+        addToolbarButton(bar, "缩放") { scaleSelectedBrushDialog() }
+        addToolbarButton(bar, "旋转") { rotateSelectedBrushDialog() }
         addToolbarSeparator(bar)
         addToolbarButton(bar, "删除") { deleteSelection() }
         addToolbarButton(bar, "撤销") { runHistoryCommand(true) }
@@ -1038,6 +1042,74 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun scaleSelectedBrushDialog() {
+        val input = EditText(this).apply {
+            setText("1.0 1.0 1.0")
+            hint = "X Y Z 缩放比例"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        AlertDialog.Builder(this).setTitle("缩放选中实体块")
+            .setMessage("输入 X、Y、Z 缩放比例，例如 1.5 1.0 0.5。以实体块中心为基准。")
+            .setView(input).setNegativeButton("取消", null)
+            .setPositiveButton("应用") { _, _ ->
+                val v = input.text.toString().trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+                if (v.size != 3 || v.any { !it.isFinite() || it < 0.05f || it > 20f }) {
+                    showMessage("请输入三个 0.05 到 20 之间的有效缩放比例。")
+                    return@setPositiveButton
+                }
+                if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读。"); return@setPositiveButton }
+                surface.queueEvent {
+                    val error = nativeScaleSelectedBrush(v[0], v[1], v[2])
+                    if (error == null) surface.requestRender()
+                    val wireframe = if (error == null) nativeGetWireframe() else null
+                    val selected = if (error == null) nativeGetSelectedWireframe() else null
+                    runOnUiThread {
+                        if (error == null) {
+                            setMapWireframe(wireframe!!)
+                            topView.setSelectedWireframe(selected!!)
+                            frontView.setSelectedWireframe(selected)
+                            sideView.setSelectedWireframe(selected)
+                            status.text = "实体块已缩放：\${v[0]} × \${v[1]} × \${v[2]}"
+                        } else showMessage(error)
+                    }
+                }
+            }.show()
+    }
+
+    private fun rotateSelectedBrushDialog() {
+        val input = EditText(this).apply {
+            setText("90")
+            hint = "绕 Z 轴旋转角度"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        AlertDialog.Builder(this).setTitle("旋转选中实体块")
+            .setMessage("输入绕 Z 轴旋转的角度，正数逆时针，负数顺时针。")
+            .setView(input).setNegativeButton("取消", null)
+            .setPositiveButton("应用") { _, _ ->
+                val degrees = input.text.toString().trim().toFloatOrNull()
+                if (degrees == null || !degrees.isFinite() || kotlin.math.abs(degrees) > 3600f) {
+                    showMessage("请输入 -3600 到 3600 之间的有效角度。")
+                    return@setPositiveButton
+                }
+                if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读。"); return@setPositiveButton }
+                surface.queueEvent {
+                    val error = nativeRotateSelectedBrush(degrees)
+                    if (error == null) surface.requestRender()
+                    val wireframe = if (error == null) nativeGetWireframe() else null
+                    val selected = if (error == null) nativeGetSelectedWireframe() else null
+                    runOnUiThread {
+                        if (error == null) {
+                            setMapWireframe(wireframe!!)
+                            topView.setSelectedWireframe(selected!!)
+                            frontView.setSelectedWireframe(selected)
+                            sideView.setSelectedWireframe(selected)
+                            status.text = "实体块已绕 Z 轴旋转 \${degrees}°。"
+                        } else showMessage(error)
+                    }
+                }
+            }.show()
     }
 
     private fun moveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean) {
