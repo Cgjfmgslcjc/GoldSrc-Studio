@@ -112,10 +112,10 @@ private class Grid2DView(
             }
         })
 
-    fun setWireframe(data: FloatArray) {
+    fun setWireframe(data: FloatArray, fit: Boolean = true) {
         segments = data
         rebuildPath(segments, geometryPath)
-        fitGeometry()
+        if (fit) fitGeometry()
         invalidate()
     }
 
@@ -1049,7 +1049,10 @@ class MainActivity : Activity() {
             val selected = if (error == null) nativeGetSelectedWireframe() else null
             runOnUiThread {
                 if (error == null) {
-                    setMapWireframe(wireframe!!)
+                    nativeWireframeCache = wireframe!!
+                    topView.setWireframe(wireframe, false)
+                    frontView.setWireframe(wireframe, false)
+                    sideView.setWireframe(wireframe, false)
                     topView.setSelectedWireframe(selected!!)
                     frontView.setSelectedWireframe(selected)
                     sideView.setSelectedWireframe(selected)
