@@ -169,6 +169,38 @@ Java_com_goldsrcstudio_MainActivity_nativeInitialize(JNIEnv* env, jobject) {
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeNewMap(JNIEnv* env, jobject) {
+    if (!g_viewport) return env->NewStringUTF("OpenGL viewport is not initialized");
+
+    goldsrc::map::Document document;
+    goldsrc::map::Entity world;
+    world.set_property("classname", "worldspawn");
+    document.entities.push_back(std::move(world));
+
+    goldsrc::renderer::Mesh mesh;
+    std::string error;
+    if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
+
+    g_document = std::move(document);
+    g_mesh = std::move(mesh);
+    g_undo_stack.clear();
+    g_redo_stack.clear();
+    g_map_editable = true;
+    g_selected_entity = std::numeric_limits<std::size_t>::max();
+    g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
+    g_wireframe.clear();
+
+    g_camera.position = {256.0f, -256.0f, 192.0f};
+    g_camera.target = {0.0f, 0.0f, 0.0f};
+    g_camera.up = {0.0f, 0.0f, 1.0f};
+    g_camera.near_clip = 0.1f;
+    g_camera.far_clip = 8192.0f;
+    g_view_initialized = false;
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArray map_array,
                                                    jobjectArray wad_arrays) {
     std::vector<std::uint8_t> map_bytes;
