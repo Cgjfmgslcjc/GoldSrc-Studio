@@ -820,6 +820,32 @@ bool rebuild_edited_map(std::string& error) {
     }
     return true;
 }
+bool rollback_failed_edit(const goldsrc::map::Document& before, std::size_t undo_size,
+                         std::string& error) {
+    const std::size_t selected_entity = g_selected_entity;
+    const std::size_t selected_brush = g_selected_brush;
+    const std::size_t selected_face = g_selected_face;
+    g_document = before;
+    g_undo_stack.resize(undo_size);
+    std::string rollback_error;
+    if (!rebuild_edited_map(rollback_error)) {
+        error += "; rollback rebuild failed: " + rollback_error;
+        return false;
+    }
+    if (selected_entity < g_document.entities.size()) {
+        g_selected_entity = selected_entity;
+        if (selected_brush < g_document.entities[selected_entity].brushes.size()) {
+            g_selected_brush = selected_brush;
+            build_wireframe_for(g_mesh, g_selected_wireframe, true, selected_entity, selected_brush);
+            if (selected_face < g_document.entities[selected_entity].brushes[selected_brush].faces.size())
+                g_selected_face = selected_face;
+        } else {
+            g_selected_brush = std::numeric_limits<std::size_t>::max();
+            append_entity_marker(g_document.entities[selected_entity], g_selected_wireframe);
+        }
+    }
+    return true;
+}
 std::size_t ensure_worldspawn() {
     for (std::size_t i=0;i<g_document.entities.size();++i) {
         const auto* c=g_document.entities[i].find_property("classname");
@@ -930,6 +956,8 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
     else if (view == 1) { dx = delta_h; dz = delta_v; }
     else { dy = delta_h; dz = delta_v; }
 
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
     if (begin_move == JNI_TRUE) push_undo_state();
     for (auto& face : brush.faces) {
@@ -944,7 +972,10 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
     const std::size_t brush_index = g_selected_brush;
     const auto camera_before_move = g_camera;
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     g_camera = camera_before_move;
 
     if (entity_index < g_document.entities.size() &&
@@ -979,6 +1010,8 @@ Java_com_goldsrcstudio_MainActivity_nativeScaleSelectedBrush(JNIEnv* env, jobjec
     center.y /= static_cast<float>(point_count);
     center.z /= static_cast<float>(point_count);
 
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     for (auto& face : brush.faces) for (auto& point : face.points) {
         point.x = center.x + (point.x - center.x) * sx;
@@ -988,7 +1021,10 @@ Java_com_goldsrcstudio_MainActivity_nativeScaleSelectedBrush(JNIEnv* env, jobjec
     const auto entity_index = g_selected_entity;
     const auto brush_index = g_selected_brush;
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
     build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
@@ -1018,6 +1054,8 @@ Java_com_goldsrcstudio_MainActivity_nativeRotateSelectedBrush(JNIEnv* env, jobje
 
     const float radians = degrees * 0.01745329251994329577f;
     const float cs = std::cos(radians), sn = std::sin(radians);
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     for (auto& face : brush.faces) for (auto& point : face.points) {
         const float x = point.x - center.x;
@@ -1028,7 +1066,10 @@ Java_com_goldsrcstudio_MainActivity_nativeRotateSelectedBrush(JNIEnv* env, jobje
     const auto entity_index = g_selected_entity;
     const auto brush_index = g_selected_brush;
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
     build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
@@ -1044,13 +1085,18 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstri
     std::string name(raw); env->ReleaseStringUTFChars(classname,raw);
     if(name.empty()||name.size()>128||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))
       return env->NewStringUTF("Invalid entity classname or origin.");
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     goldsrc::map::Entity entity; entity.set_property("classname",name);
     entity.set_property("origin",std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z));
     g_document.entities.push_back(std::move(entity));
     const std::size_t new_entity_index = g_document.entities.size() - 1;
     std::string error;
-    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if(!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     g_selected_entity = new_entity_index;
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
@@ -1066,10 +1112,15 @@ Java_com_goldsrcstudio_MainActivity_nativeSetSelectedEntityProperty(JNIEnv* env,
     if(!k||!v) { if(k)env->ReleaseStringUTFChars(key,k);if(v)env->ReleaseStringUTFChars(value,v);return env->NewStringUTF("Could not read property."); }
     std::string ks(k),vs(v);env->ReleaseStringUTFChars(key,k);env->ReleaseStringUTFChars(value,v);
     if(ks.empty()||ks.size()>128||vs.size()>1024) return env->NewStringUTF("Property is empty or too long.");
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
     push_undo_state();
     g_document.entities[g_selected_entity].set_property(ks,vs);
     std::string error;
-    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if(!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     return nullptr;
 }
 
@@ -1147,18 +1198,25 @@ Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
     if (!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
     if (g_selected_entity >= g_document.entities.size())
         return env->NewStringUTF("Nothing is selected.");
-    push_undo_state();
     auto& entity = g_document.entities[g_selected_entity];
-    if (g_selected_brush < entity.brushes.size()) {
-        entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
-    } else {
+    if (g_selected_brush >= entity.brushes.size()) {
         const auto* classname = entity.find_property("classname");
         if (classname && *classname == "worldspawn")
             return env->NewStringUTF("The worldspawn entity cannot be deleted; select one of its brushes instead.");
+    }
+    const auto document_before = g_document;
+    const std::size_t undo_size_before = g_undo_stack.size();
+    push_undo_state();
+    if (g_selected_brush < entity.brushes.size()) {
+        entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
+    } else {
         g_document.entities.erase(g_document.entities.begin() + static_cast<std::ptrdiff_t>(g_selected_entity));
     }
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(document_before, undo_size_before, error);
+        return env->NewStringUTF(error.c_str());
+    }
     return nullptr;
 }
 
