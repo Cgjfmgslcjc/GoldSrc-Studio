@@ -464,28 +464,51 @@ class MainActivity : Activity() {
 
 
     private fun createBrush() {
-        surface.queueEvent {
-            val error = nativeCreateBrush(0f, 0f, 0f, 128f)
-            if (error == null) {
-                val wireframe = nativeGetWireframe()
-                runOnUiThread { setMapWireframe(wireframe); status.text = "Created 128-unit solid brush in worldspawn." }
-            } else runOnUiThread { showMessage(error) }
+        val input = EditText(this).apply {
+            setText("128 0 0 0")
+            hint = "size centerX centerY centerZ"
+            inputType = InputType.TYPE_CLASS_TEXT
         }
+        AlertDialog.Builder(this).setTitle("Create solid brush")
+            .setMessage("Enter edge length and center coordinates: size X Y Z")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val values = input.text.toString().trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+                if (values.size != 4 || values[0] < 8f || values[0] > 8192f) {
+                    showMessage("Enter four numbers; size must be between 8 and 8192.")
+                    return@setPositiveButton
+                }
+                surface.queueEvent {
+                    val error = nativeCreateBrush(values[1], values[2], values[3], values[0])
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "Created ${values[0]}-unit solid brush." }
+                    } else runOnUiThread { showMessage(error) }
+                }
+            }.show()
     }
 
     private fun createEntityDialog() {
-        val input = EditText(this).apply {
-            setText("info_player_start")
-            inputType = InputType.TYPE_CLASS_TEXT
-            setSelection(text.length)
+        val classnameInput = EditText(this).apply { setText("info_player_start"); inputType = InputType.TYPE_CLASS_TEXT }
+        val originInput = EditText(this).apply { setText("0 0 0"); hint = "origin X Y Z" }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(classnameInput)
+            addView(originInput)
         }
-        AlertDialog.Builder(this).setTitle("Create point entity").setMessage("GoldSrc entity classname")
-            .setView(input).setNegativeButton("Cancel", null)
+        AlertDialog.Builder(this).setTitle("Create point entity")
+            .setMessage("GoldSrc classname and world origin")
+            .setView(panel).setNegativeButton("Cancel", null)
             .setPositiveButton("Create") { _, _ ->
-                val classname = input.text.toString().trim()
-                if (classname.isEmpty()) { showMessage("Entity classname cannot be empty."); return@setPositiveButton }
+                val classname = classnameInput.text.toString().trim()
+                val origin = originInput.text.toString().trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
+                if (classname.isEmpty() || origin.size != 3) {
+                    showMessage("Enter a classname and three numeric origin coordinates.")
+                    return@setPositiveButton
+                }
                 surface.queueEvent {
-                    val error = nativeCreateEntity(classname, 0f, 0f, 0f)
+                    val error = nativeCreateEntity(classname, origin[0], origin[1], origin[2])
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe); status.text = "Created entity: $classname" }
