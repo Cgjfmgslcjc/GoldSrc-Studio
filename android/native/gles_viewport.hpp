@@ -20,6 +20,7 @@ public:
     bool upload(const goldsrc::renderer::Mesh& mesh, std::string& error);
     void resize(int width, int height);
     void draw(const goldsrc::renderer::Camera& camera);
+    void set_show_transparent_entities(bool show) { show_transparent_entities_ = show; }
     void release();
 
 private:
@@ -36,6 +37,7 @@ private:
     GLint color_location_ = -1;
     GLint sampler_location_ = -1;
     GLsizei index_count_ = 0;
+    bool show_transparent_entities_ = true;
     int width_ = 1;
     int height_ = 1;
     std::vector<goldsrc::renderer::RenderFace> faces_;
