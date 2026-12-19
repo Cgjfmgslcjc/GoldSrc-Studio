@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
 import android.opengl.GLSurfaceView
@@ -52,7 +53,7 @@ private class Grid2DView(
     private val yAxisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(80, 145, 205); strokeWidth = 1.6f
     }
-    private val geometryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val geometryPaint = Paint().apply {
         color = Color.rgb(218, 202, 132); strokeWidth = 2f; style = Paint.Style.STROKE
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -63,7 +64,10 @@ private class Grid2DView(
     }
     private var segments = FloatArray(0)
     private var selectedSegments = FloatArray(0)
-    private val selectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 65); strokeWidth = 4f }
+    private val geometryPath = Path()
+    private val selectedPath = Path()
+    private val gridLines = FloatArray(0)
+    private val selectedPaint = Paint().apply { color = Color.rgb(255, 190, 65); strokeWidth = 3f; style = Paint.Style.STROKE }
     private var zoom = 0.45f
     private var panX = 0f
     private var panY = 0f
@@ -86,13 +90,25 @@ private class Grid2DView(
 
     fun setWireframe(data: FloatArray) {
         segments = data
+        rebuildPath(segments, geometryPath)
         fitGeometry()
         invalidate()
     }
 
     fun setSelectedWireframe(data: FloatArray) {
         selectedSegments = data
+        rebuildPath(selectedSegments, selectedPath)
         invalidate()
+    }
+
+    private fun rebuildPath(data: FloatArray, path: Path) {
+        path.reset()
+        var i = 0
+        while (i + 5 < data.size) {
+            path.moveTo(data[i + horizontalAxis], -data[i + verticalAxis])
+            path.lineTo(data[i + 3 + horizontalAxis], -data[i + 3 + verticalAxis])
+            i += 6
+        }
     }
 
     private fun projected(value: FloatArray, point: Int, axis: Int): Float =
@@ -133,49 +149,39 @@ private class Grid2DView(
         val cx = width * 0.5f + panX
         val cy = height * 0.5f + panY
         var gridStep = 16f
-        while (gridStep * zoom < 12f) gridStep *= 2f
-        while (gridStep * zoom > 96f) gridStep *= 0.5f
+        while (gridStep * zoom < 18f) gridStep *= 2f
+        while (gridStep * zoom > 110f) gridStep *= 0.5f
+
+        val lines = ArrayList<Float>(256)
         val leftWorld = (0f - cx) / zoom
         val rightWorld = (width - cx) / zoom
         val bottomWorld = (cy - height) / zoom
         val topWorld = cy / zoom
         var gx = floor(leftWorld / gridStep) * gridStep
-        while (gx <= rightWorld) {
+        while (gx <= rightWorld && lines.size < 16000) {
             val x = cx + gx * zoom
-            val major = (gx / (gridStep * 4f)).let { kotlin.math.abs(it - kotlin.math.round(it)) < 0.001f }
-            canvas.drawLine(x, 0f, x, height.toFloat(), if (major) majorGridPaint else minorGridPaint)
+            lines.add(x); lines.add(0f); lines.add(x); lines.add(height.toFloat())
             gx += gridStep
         }
         var gy = floor(bottomWorld / gridStep) * gridStep
-        while (gy <= topWorld) {
+        while (gy <= topWorld && lines.size < 32000) {
             val y = cy - gy * zoom
-            val major = (gy / (gridStep * 4f)).let { kotlin.math.abs(it - kotlin.math.round(it)) < 0.001f }
-            canvas.drawLine(0f, y, width.toFloat(), y, if (major) majorGridPaint else minorGridPaint)
+            lines.add(0f); lines.add(y); lines.add(width.toFloat()); lines.add(y)
             gy += gridStep
         }
-        val axisH = cx
-        val axisV = cy
-        canvas.drawLine(axisH, 0f, axisH, height.toFloat(), xAxisPaint)
-        canvas.drawLine(0f, axisV, width.toFloat(), axisV, yAxisPaint)
+        val grid = FloatArray(lines.size) { lines[it] }
+        canvas.drawLines(grid, minorGridPaint)
 
-        var i = 0
-        while (i + 5 < segments.size) {
-            val x1 = cx + segments[i + horizontalAxis] * zoom
-            val y1 = cy - segments[i + verticalAxis] * zoom
-            val x2 = cx + segments[i + 3 + horizontalAxis] * zoom
-            val y2 = cy - segments[i + 3 + verticalAxis] * zoom
-            canvas.drawLine(x1, y1, x2, y2, geometryPaint)
-            i += 6
-        }
-        i = 0
-        while (i + 5 < selectedSegments.size) {
-            val x1 = cx + selectedSegments[i + horizontalAxis] * zoom
-            val y1 = cy - selectedSegments[i + verticalAxis] * zoom
-            val x2 = cx + selectedSegments[i + 3 + horizontalAxis] * zoom
-            val y2 = cy - selectedSegments[i + 3 + verticalAxis] * zoom
-            canvas.drawLine(x1, y1, x2, y2, selectedPaint)
-            i += 6
-        }
+        canvas.drawLine(cx, 0f, cx, height.toFloat(), xAxisPaint)
+        canvas.drawLine(0f, cy, width.toFloat(), cy, yAxisPaint)
+
+        val save = canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(zoom, zoom)
+        canvas.drawPath(geometryPath, geometryPaint)
+        if (!selectedPath.isEmpty) canvas.drawPath(selectedPath, selectedPaint)
+        canvas.restoreToCount(save)
+
         canvas.drawText("$horizontalName / $verticalName", 10f, height - 10f, textPaint)
         canvas.drawRect(Rect(0, 0, width, height), borderPaint)
     }
