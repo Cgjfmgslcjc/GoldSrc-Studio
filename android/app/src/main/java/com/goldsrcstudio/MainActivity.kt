@@ -1069,7 +1069,10 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (error == null) {
                             setMapWireframe(wireframe!!)
-                            status.text = "已放置实体：$classname @ $x $y $z"
+                            topView.setSelectedWireframe(FloatArray(0))
+                            frontView.setSelectedWireframe(FloatArray(0))
+                            sideView.setSelectedWireframe(FloatArray(0))
+                            status.text = "已放置并选中实体：$classname @ $x $y $z"
                         } else showMessage(error)
                     }
                 }
