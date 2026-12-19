@@ -513,12 +513,30 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun buildToolStrip(): View {
+    private fun buildToolStrip(): LinearLayout {
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(2), dp(3), dp(2))
             setBackgroundColor(Color.rgb(43, 46, 51))
         }
+        val toggle = TextView(this).apply {
+            text = "‹"
+            gravity = Gravity.CENTER
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(65, 70, 78))
+            setOnClickListener {
+                toolStripExpanded = !toolStripExpanded
+                toolButtons.visibility = if (toolStripExpanded) View.VISIBLE else View.GONE
+                text = if (toolStripExpanded) "‹" else "›"
+                toolPanel.layoutParams = toolPanel.layoutParams.apply {
+                    width = dp(if (toolStripExpanded) 46 else 34)
+                }
+                toolPanel.requestLayout()
+            }
+        }
+        strip.addView(toggle, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(4) })
+        toolButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tools = listOf("SEL", "CAM", "ENT", "BRH", "TEX")
         tools.forEachIndexed { index, label ->
             val button = TextView(this).apply {
@@ -529,10 +547,9 @@ class MainActivity : Activity() {
                 setBackgroundColor(if (index == 0) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
                 isClickable = false
             }
-            strip.addView(button, LinearLayout.LayoutParams(-1, dp(42)).apply {
-                bottomMargin = dp(3)
-            })
+            toolButtons.addView(button, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(3) })
         }
+        strip.addView(toolButtons, LinearLayout.LayoutParams(-1, -2))
         return strip
     }
 
