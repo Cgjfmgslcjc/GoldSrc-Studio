@@ -1078,7 +1078,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
         brush_index < g_document.entities[entity_index].brushes.size()) {
         g_selected_entity = entity_index;
         g_selected_brush = brush_index;
-        build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+        refresh_selection_wireframe();
     }
     return nullptr;
 }
@@ -1195,6 +1195,7 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstri
     }
     g_selected_entity = new_entity_index;
     g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_brushes.clear();
     g_selected_wireframe.clear();
     return nullptr;
 }
@@ -1315,6 +1316,7 @@ Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
         rollback_failed_edit(document_before, undo_size_before, error);
         return env->NewStringUTF(error.c_str());
     }
+    clear_brush_selection();
     return nullptr;
 }
 
@@ -1327,6 +1329,7 @@ Java_com_goldsrcstudio_MainActivity_nativeUndo(JNIEnv* env,jobject) {
     g_undo_stack.pop_back();
     std::string error;
     if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    clear_brush_selection();
     return nullptr;
 }
 
@@ -1339,5 +1342,6 @@ Java_com_goldsrcstudio_MainActivity_nativeRedo(JNIEnv* env,jobject) {
     g_redo_stack.pop_back();
     std::string error;
     if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    clear_brush_selection();
     return nullptr;
 }
