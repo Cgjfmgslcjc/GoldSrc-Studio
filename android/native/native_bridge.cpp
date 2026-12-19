@@ -609,6 +609,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         return nullptr;
     auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
     const goldsrc::map::Vec3 target{vertex_x, vertex_y, vertex_z};
+    if (begin_move == JNI_TRUE) push_undo_state();
     std::size_t moved_planes = 0;
     for (auto& face : brush.faces) {
         const auto& a = face.points[0];
@@ -633,7 +634,6 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         return env->NewStringUTF("无法定位该顶点的三个相邻面；请重新选择实体块后再试。");
     const auto entity_index = g_selected_entity;
     const auto brush_index = g_selected_brush;
-    if (begin_move == JNI_TRUE) push_undo_state();
     std::string error;
     if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
     g_selected_entity = entity_index;
