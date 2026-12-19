@@ -36,6 +36,7 @@ std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
 goldsrc::map::Document g_document;
 bool g_map_editable = false;
+bool g_show_transparent_entities = true;
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -149,6 +150,7 @@ Java_com_goldsrcstudio_MainActivity_nativeInitialize(JNIEnv* env, jobject) {
         g_viewport.reset();
         return env->NewStringUTF(error.c_str());
     }
+    g_viewport->set_show_transparent_entities(g_show_transparent_entities);
     const auto demo = make_demo_mesh();
     if (!g_viewport->upload(demo,error)) {
         g_viewport.reset();
@@ -497,7 +499,8 @@ Java_com_goldsrcstudio_MainActivity_nativeZoom(JNIEnv*,jobject,jfloat factor) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeSetShowTransparentEntities(JNIEnv*,jobject,jboolean show) {
-    if (g_viewport) g_viewport->set_show_transparent_entities(show == JNI_TRUE);
+    g_show_transparent_entities = show == JNI_TRUE;
+    if (g_viewport) g_viewport->set_show_transparent_entities(g_show_transparent_entities);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
