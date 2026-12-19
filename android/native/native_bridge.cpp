@@ -828,7 +828,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
-    build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    refresh_selection_wireframe();
     return nullptr;
 }
 
