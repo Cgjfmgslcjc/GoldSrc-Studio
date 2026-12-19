@@ -513,6 +513,59 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrush(JNIEnv* env,jobject,jfloat
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeCreateBrushFromDrag(JNIEnv* env, jobject, jint view,
+                                                               jfloat h0, jfloat v0,
+                                                               jfloat h1, jfloat v1) {
+    if (!g_map_editable)
+        return env->NewStringUTF("请先新建或打开 MAP 文件；BSP 导入内容为只读。");
+    if (view < 0 || view > 2 || !std::isfinite(h0) || !std::isfinite(v0) ||
+        !std::isfinite(h1) || !std::isfinite(v1))
+        return env->NewStringUTF("实体块拖动范围无效。");
+
+    const float a = std::min(h0, h1), b = std::max(h0, h1);
+    const float c = std::min(v0, v1), d = std::max(v0, v1);
+    if (b - a < 8.0f || d - c < 8.0f || b - a > 8192.0f || d - c > 8192.0f)
+        return env->NewStringUTF("实体块宽度和高度必须在 8 到 8192 单位之间。");
+
+    constexpr float half_depth = 64.0f;
+    float x0, x1, y0, y1, z0, z1;
+    if (view == 0) {          // Top: X/Y footprint, fixed Z thickness.
+        x0 = a; x1 = b; y0 = c; y1 = d; z0 = -half_depth; z1 = half_depth;
+    } else if (view == 1) {   // Front: X/Z footprint, fixed Y thickness.
+        x0 = a; x1 = b; y0 = -half_depth; y1 = half_depth; z0 = c; z1 = d;
+    } else {                  // Side: Y/Z footprint, fixed X thickness.
+        x0 = -half_depth; x1 = half_depth; y0 = a; y1 = b; z0 = c; z1 = d;
+    }
+
+    const goldsrc::map::Vec3 p[6][3] = {
+        {{x1,y0,z0},{x1,y1,z0},{x1,y1,z1}},
+        {{x0,y0,z0},{x0,y0,z1},{x0,y1,z1}},
+        {{x0,y1,z0},{x0,y1,z1},{x1,y1,z1}},
+        {{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}},
+        {{x0,y0,z1},{x1,y0,z1},{x1,y1,z1}},
+        {{x0,y0,z0},{x0,y1,z0},{x1,y1,z0}}
+    };
+    goldsrc::map::Brush brush;
+    for (int i = 0; i < 6; ++i) {
+        goldsrc::map::Face face;
+        face.points[0] = p[i][0];
+        face.points[1] = p[i][1];
+        face.points[2] = p[i][2];
+        face.texture = "STONE";
+        face.mapping = goldsrc::map::TextureMapping::Legacy;
+        face.scale_u = 1;
+        face.scale_v = 1;
+        brush.faces.push_back(std::move(face));
+    }
+
+    push_undo_state();
+    g_document.entities[ensure_worldspawn()].brushes.push_back(std::move(brush));
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstring classname,jfloat x,jfloat y,jfloat z) {
     if(!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
     if(!classname) return env->NewStringUTF("Entity classname is empty.");
