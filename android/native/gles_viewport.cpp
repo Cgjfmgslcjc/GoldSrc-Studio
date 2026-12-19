@@ -24,15 +24,20 @@ void main() {
 })";
 
 const char* kFragmentShader = R"(#version 300 es
-precision mediump float;
-in vec2 vUv;
+precision highp float;
+in highp vec2 vUv;
 uniform sampler2D uTexture;
 uniform bool uUseTexture;
+uniform bool uAlphaTest;
 uniform vec4 uColor;
 uniform float uOpacity;
 out vec4 outColor;
 void main() {
-    outColor = uUseTexture ? texture(uTexture, vUv) : uColor;
+    vec4 texel = uUseTexture ? texture(uTexture, vUv) : uColor;
+    // GoldSrc {masked textures are cutouts, not blended translucent surfaces.
+    // Discarding transparent palette pixels preserves depth for solid texels.
+    if (uAlphaTest && texel.a < 0.5) discard;
+    outColor = texel;
     outColor.a *= uOpacity;
 })";
 
@@ -91,6 +96,7 @@ bool GlesViewport::initialize(std::string& error) {
     color_location_ = glGetUniformLocation(program_, "uColor");
     sampler_location_ = glGetUniformLocation(program_, "uTexture");
     opacity_location_ = glGetUniformLocation(program_, "uOpacity");
+    alpha_test_location_ = glGetUniformLocation(program_, "uAlphaTest");
     glGenVertexArrays(1, &vertex_array_);
     glGenBuffers(1, &vertex_buffer_);
     glGenBuffers(1, &index_buffer_);
@@ -210,9 +216,11 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
             const bool has_texture = face.texture_found && face.texture_index < textures_.size();
             const bool entity_transparent = face.opacity < 0.999f;
             if (entity_transparent && !show_transparent_entities_) continue;
-            const bool transparent = entity_transparent || (has_texture && textures_[face.texture_index].transparent);
+            const bool alpha_test = has_texture && textures_[face.texture_index].transparent;
+            const bool transparent = entity_transparent;
             if (static_cast<int>(transparent) != transparent_pass) continue;
             glUniform1f(opacity_location_, face.opacity);
+            glUniform1i(alpha_test_location_, alpha_test ? GL_TRUE : GL_FALSE);
             if (has_texture) {
                 glUniform1i(use_texture_location_, GL_TRUE);
                 glBindTexture(GL_TEXTURE_2D, textures_[face.texture_index].id);
