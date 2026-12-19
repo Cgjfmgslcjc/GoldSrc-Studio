@@ -1258,7 +1258,7 @@ Java_com_goldsrcstudio_MainActivity_nativeValidateMap(JNIEnv* env, jobject) {
     if (issues.empty()) return env->NewStringUTF("No structural issues found.");
 
     std::ostringstream report;
-    report << "Found " << issues.size() << " issue(s):\\n";
+    report << "Found " << issues.size() << " issue(s):\n";
     for (const auto& issue : issues) {
         report << (issue.severity == goldsrc::map::ValidationSeverity::Error ? "[ERROR] " : "[WARNING] ");
         bool has_location = false;
@@ -1275,7 +1275,7 @@ Java_com_goldsrcstudio_MainActivity_nativeValidateMap(JNIEnv* env, jobject) {
             has_location = true;
         }
         if (has_location) report << ": ";
-        report << issue.message << '\\n';
+        report << issue.message << '\n';
     }
     return env->NewStringUTF(report.str().c_str());
 }

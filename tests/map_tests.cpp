@@ -70,6 +70,46 @@ int main() {
     assert(!Document::parse("{ { (0 0 0) (1 0 0) (0 1 0) TEX [ 1 0 0 ] [ 0 1 0 0 ] 0 1 1 } }", invalid, &error));
     assert(!Document::parse("/* unterminated", invalid, &error));
 
+
+    Document validation_doc;
+    Entity validation_world;
+    validation_world.properties.push_back({"classname", "worldspawn"});
+    validation_world.properties.push_back({"message", "first"});
+    validation_world.properties.push_back({"message", "duplicate"});
+    Brush invalid_brush;
+    Face invalid_face;
+    invalid_face.texture = "";
+    invalid_face.points[0] = {0, 0, 0};
+    invalid_face.points[1] = {1, 0, 0};
+    invalid_face.points[2] = {2, 0, 0};
+    invalid_face.scale_u = 0;
+    invalid_brush.faces.push_back(invalid_face);
+    validation_world.brushes.push_back(invalid_brush);
+    validation_doc.entities.push_back(validation_world);
+    Entity point_entity;
+    point_entity.properties.push_back({"classname", "light"});
+    validation_doc.entities.push_back(point_entity);
+    Entity duplicate_world;
+    duplicate_world.properties.push_back({"classname", "worldspawn"});
+    validation_doc.entities.push_back(duplicate_world);
+
+    const auto issues = validate(validation_doc);
+    assert(issues.size() >= 6);
+    bool found_degenerate = false;
+    bool found_duplicate_property = false;
+    bool found_missing_origin = false;
+    bool found_worldspawn_count = false;
+    for (const auto& issue : issues) {
+        found_degenerate |= issue.message == "face points are collinear or coincident";
+        found_duplicate_property |= issue.message == "duplicate entity property key: message";
+        found_missing_origin |= issue.message == "point entity has no origin";
+        found_worldspawn_count |= issue.message == "expected exactly one worldspawn entity";
+    }
+    assert(found_degenerate);
+    assert(found_duplicate_property);
+    assert(found_missing_origin);
+    assert(found_worldspawn_count);
+
     std::cout << "MAP tests passed\n";
     return 0;
 }

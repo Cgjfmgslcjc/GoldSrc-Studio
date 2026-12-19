@@ -1980,6 +1980,7 @@ class MainActivity : Activity() {
             "BSP contains no renderable polygon surfaces." to "BSP 中没有可渲染的多边形表面",
             "OpenGL viewport is not initialized" to "OpenGL 视图尚未初始化",
             "BSP imports are read-only." to "BSP 导入内容为只读",
+            "Open a MAP document first; BSP imports are read-only." to "请先打开 MAP 文件；BSP 导入内容为只读",
             "Open a MAP file first. BSP imports are read-only." to "请先打开 MAP 文件；BSP 导入内容为只读",
             "Nothing is selected." to "当前没有选中对象",
             "Property key and value are required." to "属性名称和值不能为空",
