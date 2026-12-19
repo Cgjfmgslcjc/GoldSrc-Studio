@@ -106,6 +106,7 @@ private class Grid2DView(
     private var vertexWorldY = 0f
     private var vertexWorldZ = 0f
     private var selectedVertices = FloatArray(0)
+    private var selectedBrushBounds = FloatArray(0)
     private var lastWorldH = 0f
     private var lastWorldV = 0f
     private var downX = 0f
@@ -154,6 +155,9 @@ private class Grid2DView(
         invalidate()
     }
 
+    fun setSelectedBrushBounds(data: FloatArray) { selectedBrushBounds=data; invalidate() }
+
+
     private fun vertexScreen(index: Int): Pair<Float, Float> {
         val cx = width * 0.5f + panX
         val cy = height * 0.5f + panY
@@ -176,6 +180,14 @@ private class Grid2DView(
     }
 
     private fun insideSelectedBrush(x: Float, y: Float): Boolean {
+        if (selectedBrushBounds.size >= 4 && selectedBrushBounds.size % 4 == 0) {
+            val cx=width*0.5f+panX; val cy=height*0.5f+panY
+            for (i in selectedBrushBounds.indices step 4) {
+                val left=cx+selectedBrushBounds[i]*zoom; val right=cx+selectedBrushBounds[i+1]*zoom
+                val top=cy-selectedBrushBounds[i+3]*zoom; val bottom=cy-selectedBrushBounds[i+2]*zoom
+                if (x>=min(left,right)-8f && x<=max(left,right)+8f && y>=min(top,bottom)-8f && y<=max(top,bottom)+8f) return true
+            }
+        }
         if (selectedVertices.size < 9 || selectedVertices.size % 3 != 0) return false
         var inside = false
         val points = (0 until selectedVertices.size / 3).map { vertexScreen(it) }
@@ -635,6 +647,7 @@ class MainActivity : Activity() {
     external fun nativeSelectOrthographicBox(view: Int, h0: Float, v0: Float, h1: Float, v1: Float, additive: Boolean): Int
     external fun nativePick3D(x: Float, y: Float, additive: Boolean): Long
     external fun nativeGetSelectedWireframe(): FloatArray
+    external fun nativeGetSelectedBrushBounds(view: Int): FloatArray
     external fun nativeRelease()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -727,9 +740,11 @@ class MainActivity : Activity() {
                                 val tv=nativeGetSelectedBrushVertices(0)
                                 val fv=nativeGetSelectedBrushVertices(1)
                                 val sv=nativeGetSelectedBrushVertices(2)
+                                val tb=nativeGetSelectedBrushBounds(0); val fb=nativeGetSelectedBrushBounds(1); val sb=nativeGetSelectedBrushBounds(2)
                                 runOnUiThread {
                                     topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                                     topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                                    topView.setSelectedBrushBounds(tb); frontView.setSelectedBrushBounds(fb); sideView.setSelectedBrushBounds(sb)
                                     status.text=if(selected<0L) "未选中实体块" else "已从 3D 视图选择实体块"
                                 }
                             }
@@ -1178,10 +1193,12 @@ class MainActivity : Activity() {
             if (count>0) {
                 val wire=nativeGetWireframe(); val outline=nativeGetSelectedWireframe()
                 val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+                val tb=nativeGetSelectedBrushBounds(0); val fb=nativeGetSelectedBrushBounds(1); val sb=nativeGetSelectedBrushBounds(2)
                 runOnUiThread {
                     nativeWireframeCache=wire; setMapWireframe(wire)
                     topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                     topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                    topView.setSelectedBrushBounds(tb); frontView.setSelectedBrushBounds(fb); sideView.setSelectedBrushBounds(sb)
                     status.text="已粘贴 $count 个实体块。"
                 }
             } else runOnUiThread { status.text="剪贴板为空，或粘贴失败。" }
@@ -1196,10 +1213,12 @@ class MainActivity : Activity() {
             if (count>0) {
                 val wire=nativeGetWireframe(); val outline=nativeGetSelectedWireframe()
                 val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+                val tb=nativeGetSelectedBrushBounds(0); val fb=nativeGetSelectedBrushBounds(1); val sb=nativeGetSelectedBrushBounds(2)
                 runOnUiThread {
                     nativeWireframeCache=wire; setMapWireframe(wire)
                     topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                     topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                    topView.setSelectedBrushBounds(tb); frontView.setSelectedBrushBounds(fb); sideView.setSelectedBrushBounds(sb)
                     status.text="已重复 $count 个实体块，副本偏移 16 单位。"
                 }
             } else runOnUiThread { status.text="请先选择可重复的实体块。" }
@@ -1222,6 +1241,7 @@ class MainActivity : Activity() {
                             nativeWireframeCache=wireframe; setMapWireframe(wireframe)
                             topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                             topView.setSelectedVertices(FloatArray(0)); frontView.setSelectedVertices(FloatArray(0)); sideView.setSelectedVertices(FloatArray(0))
+                            topView.setSelectedBrushBounds(FloatArray(0)); frontView.setSelectedBrushBounds(FloatArray(0)); sideView.setSelectedBrushBounds(FloatArray(0))
                             status.text = "已删除所选对象。"
                         }
                     } else runOnUiThread { showMessage(error) }
@@ -1334,6 +1354,7 @@ class MainActivity : Activity() {
             val topVertices = nativeGetSelectedBrushVertices(0)
             val frontVertices = nativeGetSelectedBrushVertices(1)
             val sideVertices = nativeGetSelectedBrushVertices(2)
+            val tb=nativeGetSelectedBrushBounds(0); val fb=nativeGetSelectedBrushBounds(1); val sb=nativeGetSelectedBrushBounds(2)
             runOnUiThread {
                 topView.setSelectedWireframe(outline)
                 frontView.setSelectedWireframe(outline)
@@ -1341,6 +1362,7 @@ class MainActivity : Activity() {
                 topView.setSelectedVertices(topVertices)
                 frontView.setSelectedVertices(frontVertices)
                 sideView.setSelectedVertices(sideVertices)
+                topView.setSelectedBrushBounds(tb); frontView.setSelectedBrushBounds(fb); sideView.setSelectedBrushBounds(sb)
                 if (selected < 0L) {
                     status.text = "光标位置没有实体块"
                 } else {
@@ -1357,9 +1379,11 @@ class MainActivity : Activity() {
             val count=nativeSelectOrthographicBox(view,h0,v0,h1,v1,additive)
             val outline=nativeGetSelectedWireframe()
             val tv=nativeGetSelectedBrushVertices(0); val fv=nativeGetSelectedBrushVertices(1); val sv=nativeGetSelectedBrushVertices(2)
+            val tb=nativeGetSelectedBrushBounds(0); val fb=nativeGetSelectedBrushBounds(1); val sb=nativeGetSelectedBrushBounds(2)
             runOnUiThread {
                 topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                 topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
+                topView.setSelectedBrushBounds(tb); frontView.setSelectedBrushBounds(fb); sideView.setSelectedBrushBounds(sb)
                 status.text=if(count==0) "框选范围内没有实体块" else "已选择 $count 个实体块（Shift/Ctrl 可添加选择）"
             }
         }
