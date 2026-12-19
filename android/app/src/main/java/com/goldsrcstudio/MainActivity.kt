@@ -441,7 +441,7 @@ private class Grid2DView(
                         invalidate()
                         if (kotlin.math.abs(h1 - h0) >= 8f && kotlin.math.abs(v1 - v0) >= 8f)
                             onCreateBrush(viewIndex, h0, v0, h1, v1)
-                    } else if (!isBrushTool() && !isPanTool() && !isEntityTool() && !movingVertex && !selectionMoved) {
+                    } else if (!isBrushTool() && !isPanTool() && !isEntityTool() && !movingVertex && !selectionMoved && (!movingSelection || marqueeAdditive)) {
                         val cx=width*0.5f+panX; val cy=height*0.5f+panY
                         val endH=snapWorld((event.x-cx)/zoom); val endV=snapWorld((cy-event.y)/zoom)
                         if (marqueeSelecting) onSelectBox(viewIndex,lastWorldH,lastWorldV,endH,endV,marqueeAdditive)
