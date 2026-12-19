@@ -34,6 +34,7 @@ std::vector<float> g_selected_wireframe;
 goldsrc::renderer::Mesh g_mesh;
 std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
+std::size_t g_selected_face = std::numeric_limits<std::size_t>::max();
 goldsrc::map::Document g_document;
 std::vector<goldsrc::map::Document> g_undo_stack;
 std::vector<goldsrc::map::Document> g_redo_stack;
@@ -241,6 +242,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     g_mesh = mesh;
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_face = std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
     build_wireframe(mesh);
 
@@ -340,6 +342,114 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     return nullptr;
 }
 
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetTextureNames(JNIEnv* env, jobject) {
+    const auto names = g_materials.texture_names();
+    std::string output;
+    for (const auto& name : names) output += name + "\\n";
+    return env->NewStringUTF(output.c_str());
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetTexturePreview(JNIEnv* env, jobject, jstring texture_name) {
+    if (!texture_name) return nullptr;
+    const char* raw = env->GetStringUTFChars(texture_name, nullptr);
+    if (!raw) return nullptr;
+    const std::string name(raw);
+    env->ReleaseStringUTFChars(texture_name, raw);
+    goldsrc::wad::Texture texture;
+    goldsrc::material::Error error;
+    if (!g_materials.resolve_texture(name, texture, &error) ||
+        texture.width == 0 || texture.height == 0 ||
+        texture.width > 1024 || texture.height > 1024 ||
+        texture.indexed_pixels.size() < static_cast<std::size_t>(texture.width) * texture.height ||
+        texture.palette_rgb.size() < 768) return nullptr;
+    const std::size_t pixel_count = static_cast<std::size_t>(texture.width) * texture.height;
+    jintArray result = env->NewIntArray(static_cast<jsize>(pixel_count + 2));
+    if (!result) return nullptr;
+    std::vector<jint> pixels(pixel_count + 2);
+    pixels[0] = static_cast<jint>(texture.width);
+    pixels[1] = static_cast<jint>(texture.height);
+    const bool masked = !name.empty() && name[0] == '{';
+    for (std::size_t i = 0; i < pixel_count; ++i) {
+        const std::uint8_t index = texture.indexed_pixels[i];
+        const std::size_t p = static_cast<std::size_t>(index) * 3;
+        const std::uint8_t alpha = masked && index == 255 ? 0 : 255;
+        pixels[i + 2] = static_cast<jint>((static_cast<std::uint32_t>(alpha) << 24) |
+            (static_cast<std::uint32_t>(texture.palette_rgb[p]) << 16) |
+            (static_cast<std::uint32_t>(texture.palette_rgb[p + 1]) << 8) |
+            static_cast<std::uint32_t>(texture.palette_rgb[p + 2]));
+    }
+    env->SetIntArrayRegion(result, 0, static_cast<jsize>(pixels.size()), pixels.data());
+    return result;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeApplyTextureToSelectedFace(JNIEnv* env, jobject, jstring texture_name) {
+    if (!g_map_editable) return env->NewStringUTF("BSP 导入内容为只读，不能修改贴图。");
+    if (!texture_name) return env->NewStringUTF("请选择一个纹理。");
+    if (g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewStringUTF("请先在二维视图中选中一个实体块表面。");
+    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    if (g_selected_face >= brush.faces.size())
+        return env->NewStringUTF("尚未选中具体表面；请在二维视图中点选实体块表面。");
+    const char* raw = env->GetStringUTFChars(texture_name, nullptr);
+    if (!raw) return env->NewStringUTF("无法读取纹理名称。");
+    const std::string name(raw);
+    env->ReleaseStringUTFChars(texture_name, raw);
+    goldsrc::wad::Texture decoded;
+    goldsrc::material::Error material_error;
+    if (!g_materials.resolve_texture(name, decoded, &material_error))
+        return env->NewStringUTF(material_error.message.c_str());
+    const auto entity_index = g_selected_entity;
+    const auto brush_index = g_selected_brush;
+    const auto face_index = g_selected_face;
+    push_undo_state();
+    brush.faces[face_index].texture = name;
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_selected_entity = entity_index;
+    g_selected_brush = brush_index;
+    g_selected_face = face_index;
+    build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeMountWads(JNIEnv* env, jobject, jobjectArray wad_arrays) {
+    if (!wad_arrays || env->GetArrayLength(wad_arrays) == 0)
+        return env->NewStringUTF("没有选择 WAD 文件。");
+    auto materials = g_materials;
+    const jsize count = env->GetArrayLength(wad_arrays);
+    for (jsize i = 0; i < count; ++i) {
+        auto array = static_cast<jbyteArray>(env->GetObjectArrayElement(wad_arrays, i));
+        std::vector<std::uint8_t> bytes;
+        const bool copied = copy_bytes(env, array, bytes);
+        env->DeleteLocalRef(array);
+        if (!copied) return env->NewStringUTF("WAD 文件为空或无法读取。");
+        goldsrc::material::Error material_error;
+        if (!materials.add_wad("WAD " + std::to_string(materials.archive_count() + 1), bytes, &material_error))
+            return env->NewStringUTF(material_error.message.c_str());
+    }
+    if (g_map_editable) {
+        goldsrc::renderer::Mesh mesh;
+        goldsrc::renderer::Error render_error;
+        if (!goldsrc::renderer::build_map_mesh(g_document, materials, mesh, &render_error))
+            return env->NewStringUTF(render_error.message.c_str());
+        std::string error;
+        if (!g_viewport || !g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
+        g_materials = std::move(materials);
+        g_mesh = std::move(mesh);
+        build_wireframe(g_mesh);
+        g_selected_face = std::numeric_limits<std::size_t>::max();
+    } else {
+        g_materials = std::move(materials);
+    }
+    return nullptr;
+}
+
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeGetWireframe(JNIEnv* env, jobject) {
     const jsize count = static_cast<jsize>(g_wireframe.size());
@@ -377,12 +487,14 @@ Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jin
         hit.face_index >= g_mesh.faces.size()) {
         g_selected_entity = std::numeric_limits<std::size_t>::max();
         g_selected_brush = std::numeric_limits<std::size_t>::max();
+        g_selected_face = std::numeric_limits<std::size_t>::max();
         g_selected_wireframe.clear();
         return static_cast<jlong>(-1);
     }
     const auto& face = g_mesh.faces[hit.face_index];
     g_selected_entity = face.entity_index;
     g_selected_brush = face.brush_index;
+    g_selected_face = face.face_index;
     build_wireframe_for(g_mesh, g_selected_wireframe, true, g_selected_entity, g_selected_brush);
     const std::uint64_t packed = (static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu) << 32) |
                                  static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu);
