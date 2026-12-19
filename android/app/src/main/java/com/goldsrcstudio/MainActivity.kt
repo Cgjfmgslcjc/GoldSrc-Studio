@@ -21,6 +21,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -667,6 +668,13 @@ class MainActivity : Activity() {
             }
         }
         strip.addView(toggle, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(4) })
+        val toolScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipToPadding = false
+            setPadding(0, 0, dp(2), dp(2))
+        }
         toolButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tools = listOf("选择", "相机", "实体", "实体块", "贴图")
         tools.forEachIndexed { index, label ->
@@ -680,7 +688,8 @@ class MainActivity : Activity() {
             }
             toolButtons.addView(button, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(3) })
         }
-        strip.addView(toolButtons, LinearLayout.LayoutParams(-1, -2))
+        toolScroll.addView(toolButtons, ViewGroup.LayoutParams(-1, -2))
+        strip.addView(toolScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         return strip
     }
 
