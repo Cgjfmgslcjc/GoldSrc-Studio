@@ -273,7 +273,6 @@ private class Grid2DView(
                     } else if (movingSelection) {
                         val distance = kotlin.math.sqrt((event.x - downX) * (event.x - downX) + (event.y - downY) * (event.y - downY))
                         if (distance >= 8f) {
-                            selectionMoved = true
                             val cx = width * 0.5f + panX
                             val cy = height * 0.5f + panY
                             val worldH = snapWorld((event.x - cx) / zoom)
@@ -500,10 +499,10 @@ class MainActivity : Activity() {
             { h, v -> pickBrush(0, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         frontView = Grid2DView(this, 0, 2, "X", "Z", 1, { activeTool == 3 },
-            { h, v -> pickBrush(1, h, v) }, { view, dh, dv -> moveSelectedBrush(view, dh, dv) },
+            { h, v -> pickBrush(1, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         sideView = Grid2DView(this, 1, 2, "Y", "Z", 2, { activeTool == 3 },
-            { h, v -> pickBrush(2, h, v) }, { view, dh, dv -> moveSelectedBrush(view, dh, dv) },
+            { h, v -> pickBrush(2, h, v) }, { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
         cameraScaleDetector = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
