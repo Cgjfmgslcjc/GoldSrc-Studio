@@ -329,7 +329,7 @@ private class Grid2DView(
                 downY = event.y
                 selectionMoved = false
                 marqueeSelecting = false
-                marqueeAdditive = event.isShiftPressed || event.isCtrlPressed
+                marqueeAdditive = (event.metaState and android.view.KeyEvent.META_SHIFT_ON) != 0 || (event.metaState and android.view.KeyEvent.META_CTRL_ON) != 0
                 vertexMoved = false
                 activeVertex = -1
                 movingVertex = false
@@ -731,7 +731,7 @@ class MainActivity : Activity() {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (activeTool == 0 && !cameraMultiTouchGesture && !cameraDragMoved) {
-                            val additive=event.isShiftPressed || event.isCtrlPressed
+                            val additive=(event.metaState and android.view.KeyEvent.META_SHIFT_ON) != 0 || (event.metaState and android.view.KeyEvent.META_CTRL_ON) != 0
                             val pickX=event.x
                             val pickY=event.y
                             queueEvent {
