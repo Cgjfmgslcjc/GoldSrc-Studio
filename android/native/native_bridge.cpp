@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <limits>
 #include <map>
 #include <set>
