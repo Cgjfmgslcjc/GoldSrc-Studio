@@ -48,6 +48,15 @@ std::vector<goldsrc::map::Document> g_redo_stack;
 bool g_map_editable = false;
 bool g_show_transparent_entities = true;
 
+struct ActiveVertexEdit {
+    bool active = false;
+    std::size_t entity = std::numeric_limits<std::size_t>::max();
+    std::size_t brush = std::numeric_limits<std::size_t>::max();
+    int view = -1;
+    goldsrc::map::Vec3 endpoints[2]{};
+};
+ActiveVertexEdit g_active_vertex_edit;
+
 void push_undo_state() {
     if (!g_map_editable) return;
     g_undo_stack.push_back(g_document);
@@ -153,11 +162,13 @@ void refresh_selection_wireframe() {
     }
 }
 void clear_brush_selection() {
+    g_active_vertex_edit = {};
     g_selected_brushes.clear();
     g_selected_entity = g_selected_brush = g_selected_face = std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
 }
 void select_brush(std::size_t entity, std::size_t brush, bool additive) {
+    g_active_vertex_edit = {};
     const auto key = std::make_pair(entity, brush);
     if (!additive) g_selected_brushes.clear();
     auto it = std::find(g_selected_brushes.begin(), g_selected_brushes.end(), key);
@@ -741,30 +752,70 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     auto projected_v = [&](const goldsrc::map::Vec3& p) { return view == 0 ? p.y : p.z; };
     auto depth = [&](const goldsrc::map::Vec3& p) { return view == 0 ? p.z : (view == 1 ? p.y : p.x); };
 
-    std::size_t target_index = topology.vertices.size();
-    float best_distance = 0.25f * 0.25f;
-    for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
-        const auto& p = topology.vertices[i];
-        const float dx = p.x-target.x, dy = p.y-target.y, dz = p.z-target.z;
-        const float distance = dx*dx + dy*dy + dz*dz;
-        if (distance <= best_distance) { best_distance = distance; target_index = i; }
-    }
-    if (target_index == topology.vertices.size())
-        return env->NewStringUTF("无法定位所选顶点，请重新点选顶点。");
-
-    // An orthographic handle represents the whole edge along the view's depth
-    // axis. Move its two endpoints together so opposite edges stay parallel.
+    // Resolve the 2D handle by its projected position. A handle represents
+    // the pair of vertices along the orthographic view's depth axis, so the
+    // depth coordinate from a rendered mesh vertex is not a stable identity.
     constexpr float projection_epsilon = 0.5f;
     std::vector<std::size_t> paired_vertices;
-    const auto& anchor = topology.vertices[target_index];
-    for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
-        const auto& p = topology.vertices[i];
-        if (std::fabs(projected_h(p) - projected_h(anchor)) <= projection_epsilon &&
-            std::fabs(projected_v(p) - projected_v(anchor)) <= projection_epsilon)
-            paired_vertices.push_back(i);
+    const bool continuing_edit = begin_move != JNI_TRUE &&
+        g_active_vertex_edit.active &&
+        g_active_vertex_edit.entity == g_selected_entity &&
+        g_active_vertex_edit.brush == g_selected_brush &&
+        g_active_vertex_edit.view == view;
+
+    if (continuing_edit) {
+        // Keep the same physical edge while the brush is rebuilt after every
+        // pointer update. Resolve saved endpoints against fresh intersections.
+        for (const auto& endpoint : g_active_vertex_edit.endpoints) {
+            std::size_t nearest = topology.vertices.size();
+            float nearest_distance = 2.0f * 2.0f;
+            for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
+                const auto& p = topology.vertices[i];
+                const float dx = p.x - endpoint.x;
+                const float dy = p.y - endpoint.y;
+                const float dz = p.z - endpoint.z;
+                const float distance = dx*dx + dy*dy + dz*dz;
+                if (distance < nearest_distance) {
+                    nearest_distance = distance;
+                    nearest = i;
+                }
+            }
+            if (nearest == topology.vertices.size() ||
+                std::find(paired_vertices.begin(), paired_vertices.end(), nearest) != paired_vertices.end()) {
+                paired_vertices.clear();
+                break;
+            }
+            paired_vertices.push_back(nearest);
+        }
+    } else {
+        const float target_h = projected_h(target);
+        const float target_v = projected_v(target);
+        std::size_t target_index = topology.vertices.size();
+        float best_projected_distance = 1.5f * 1.5f;
+        for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
+            const auto& p = topology.vertices[i];
+            const float dh = projected_h(p) - target_h;
+            const float dv = projected_v(p) - target_v;
+            const float distance = dh*dh + dv*dv;
+            if (distance < best_projected_distance) {
+                best_projected_distance = distance;
+                target_index = i;
+            }
+        }
+        if (target_index != topology.vertices.size()) {
+            const auto& anchor = topology.vertices[target_index];
+            for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
+                const auto& p = topology.vertices[i];
+                if (std::fabs(projected_h(p) - projected_h(anchor)) <= projection_epsilon &&
+                    std::fabs(projected_v(p) - projected_v(anchor)) <= projection_epsilon)
+                    paired_vertices.push_back(i);
+            }
+        }
     }
+
     if (paired_vertices.size() != 2) {
-        return env->NewStringUTF("无法确定该手柄对应的两个深度顶点；请先保持实体块为凸的平行边结构。");
+        g_active_vertex_edit = {};
+        return env->NewStringUTF("无法确定所选顶点对应的深度边，请重新点选顶点。");
     }
 
     std::vector<goldsrc::map::Vec3> moved_vertices = topology.vertices;
@@ -855,6 +906,12 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
+    g_active_vertex_edit.active = true;
+    g_active_vertex_edit.entity = entity_index;
+    g_active_vertex_edit.brush = brush_index;
+    g_active_vertex_edit.view = view;
+    g_active_vertex_edit.endpoints[0] = moved_vertices[paired_vertices[0]];
+    g_active_vertex_edit.endpoints[1] = moved_vertices[paired_vertices[1]];
     refresh_selection_wireframe();
     return nullptr;
 }
