@@ -38,6 +38,8 @@ goldsrc::renderer::Mesh g_mesh;
 std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_face = std::numeric_limits<std::size_t>::max();
+std::vector<std::pair<std::size_t, std::size_t>> g_selected_brushes;
+int g_viewport_width = 1, g_viewport_height = 1;
 goldsrc::map::Document g_document;
 std::vector<goldsrc::map::Document> g_undo_stack;
 std::vector<goldsrc::map::Document> g_redo_stack;
@@ -138,6 +140,37 @@ void append_entity_marker(const goldsrc::map::Entity& entity, std::vector<float>
     output.insert(output.end(), marker.begin(), marker.end());
 }
 
+
+void refresh_selection_wireframe() {
+    g_selected_wireframe.clear();
+    for (const auto& item : g_selected_brushes) {
+        if (item.first >= g_document.entities.size() || item.second >= g_document.entities[item.first].brushes.size()) continue;
+        std::vector<float> part;
+        build_wireframe_for(g_mesh, part, true, item.first, item.second);
+        g_selected_wireframe.insert(g_selected_wireframe.end(), part.begin(), part.end());
+    }
+}
+void clear_brush_selection() {
+    g_selected_brushes.clear();
+    g_selected_entity = g_selected_brush = g_selected_face = std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
+}
+void select_brush(std::size_t entity, std::size_t brush, bool additive) {
+    const auto key = std::make_pair(entity, brush);
+    if (!additive) g_selected_brushes.clear();
+    auto it = std::find(g_selected_brushes.begin(), g_selected_brushes.end(), key);
+    if (additive && it != g_selected_brushes.end()) g_selected_brushes.erase(it);
+    else if (it == g_selected_brushes.end()) g_selected_brushes.push_back(key);
+    if (g_selected_brushes.empty()) {
+        g_selected_entity = g_selected_brush = g_selected_face = std::numeric_limits<std::size_t>::max();
+    } else {
+        g_selected_entity = g_selected_brushes.back().first;
+        g_selected_brush = g_selected_brushes.back().second;
+        g_selected_face = std::numeric_limits<std::size_t>::max();
+    }
+    refresh_selection_wireframe();
+}
+
 void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
     build_wireframe_for(mesh, g_wireframe);
     if (g_map_editable) {
@@ -194,6 +227,7 @@ Java_com_goldsrcstudio_MainActivity_nativeNewMap(JNIEnv* env, jobject) {
     g_map_editable = true;
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_brushes.clear();
     g_selected_wireframe.clear();
     g_wireframe.clear();
 
@@ -248,6 +282,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_face = std::numeric_limits<std::size_t>::max();
+    g_selected_brushes.clear();
     g_selected_wireframe.clear();
     build_wireframe(mesh);
 
@@ -319,6 +354,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     g_redo_stack.clear();
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
+    g_selected_brushes.clear();
     g_selected_wireframe.clear();
     build_wireframe(g_mesh);
     goldsrc::map::Vec3 minimum = g_mesh.vertices.front().position;
@@ -467,7 +503,7 @@ Java_com_goldsrcstudio_MainActivity_nativeGetWireframe(JNIEnv* env, jobject) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jint view,
-                                                             jfloat world_h, jfloat world_v) {
+                                                             jfloat world_h, jfloat world_v, jboolean additive) {
     if (g_mesh.vertices.empty() || view < 0 || view > 2 ||
         !std::isfinite(world_h) || !std::isfinite(world_v)) return static_cast<jlong>(-1);
     float min_x = g_mesh.vertices.front().position.x;
@@ -514,20 +550,71 @@ Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jin
     if (!picked)
         picked = goldsrc::renderer::pick_mesh(g_mesh, ray, hit, &error) && hit.hit;
     if (!picked || !hit.hit || hit.face_index >= g_mesh.faces.size()) {
-        g_selected_entity = std::numeric_limits<std::size_t>::max();
-        g_selected_brush = std::numeric_limits<std::size_t>::max();
-        g_selected_face = std::numeric_limits<std::size_t>::max();
-        g_selected_wireframe.clear();
+        if (additive != JNI_TRUE) clear_brush_selection();
         return static_cast<jlong>(-1);
     }
     const auto& face = g_mesh.faces[hit.face_index];
-    g_selected_entity = face.entity_index;
-    g_selected_brush = face.brush_index;
-    g_selected_face = face.face_index;
-    build_wireframe_for(g_mesh, g_selected_wireframe, true, g_selected_entity, g_selected_brush);
-    const std::uint64_t packed = (static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu) << 32) |
-                                 static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu);
-    return static_cast<jlong>(packed);
+    select_brush(face.entity_index, face.brush_index, additive == JNI_TRUE);
+    if (g_selected_entity == face.entity_index && g_selected_brush == face.brush_index)
+        g_selected_face = face.face_index;
+    if (g_selected_brushes.empty()) return static_cast<jlong>(-1);
+    return static_cast<jlong>((static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu) << 32) |
+                              static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu));
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSelectOrthographicBox(JNIEnv*, jobject, jint view,
+        jfloat h0, jfloat v0, jfloat h1, jfloat v1, jboolean additive) {
+    if (view < 0 || view > 2 || !std::isfinite(h0) || !std::isfinite(v0) ||
+        !std::isfinite(h1) || !std::isfinite(v1)) return 0;
+    const float lo_h=std::min(h0,h1), hi_h=std::max(h0,h1);
+    const float lo_v=std::min(v0,v1), hi_v=std::max(v0,v1);
+    if (additive != JNI_TRUE) clear_brush_selection();
+    for (std::size_t ei=0; ei<g_document.entities.size(); ++ei) {
+        const auto& entity=g_document.entities[ei];
+        for (std::size_t bi=0; bi<entity.brushes.size(); ++bi) {
+            float min_h=std::numeric_limits<float>::infinity(), max_h=-min_h;
+            float min_v=min_h, max_v=-min_h; bool any=false;
+            for (const auto& face:entity.brushes[bi].faces) for (const auto& p:face.points) {
+                const float h=view==2?p.y:p.x, v=view==0?p.y:p.z;
+                min_h=std::min(min_h,h); max_h=std::max(max_h,h);
+                min_v=std::min(min_v,v); max_v=std::max(max_v,v); any=true;
+            }
+            if (any && max_h>=lo_h && min_h<=hi_h && max_v>=lo_v && min_v<=hi_v) {
+                const auto key=std::make_pair(ei,bi);
+                if (std::find(g_selected_brushes.begin(),g_selected_brushes.end(),key)==g_selected_brushes.end())
+                    g_selected_brushes.push_back(key);
+            }
+        }
+    }
+    if (!g_selected_brushes.empty()) {
+        g_selected_entity=g_selected_brushes.back().first;
+        g_selected_brush=g_selected_brushes.back().second;
+        g_selected_face=std::numeric_limits<std::size_t>::max();
+    }
+    refresh_selection_wireframe();
+    return static_cast<jint>(g_selected_brushes.size());
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_goldsrcstudio_MainActivity_nativePick3D(JNIEnv*, jobject, jfloat x, jfloat y, jboolean additive) {
+    goldsrc::renderer::Ray ray; goldsrc::renderer::PickHit hit; goldsrc::renderer::ViewportError error;
+    const bool ray_ok=goldsrc::renderer::make_screen_ray(g_camera,
+        static_cast<std::uint32_t>(std::max(1,g_viewport_width)),
+        static_cast<std::uint32_t>(std::max(1,g_viewport_height)),x,y,ray,&error);
+    const bool hit_ok=ray_ok && goldsrc::renderer::pick_mesh(g_mesh,ray,hit,&error) &&
+        hit.hit && hit.face_index<g_mesh.faces.size();
+    if (!hit_ok) { if (additive!=JNI_TRUE) clear_brush_selection(); return -1; }
+    const auto& face=g_mesh.faces[hit.face_index];
+    if (face.entity_index>=g_document.entities.size() ||
+        face.brush_index>=g_document.entities[face.entity_index].brushes.size()) return -1;
+    select_brush(face.entity_index,face.brush_index,additive==JNI_TRUE);
+    if (g_selected_entity==face.entity_index && g_selected_brush==face.brush_index)
+        g_selected_face=face.face_index;
+    if (g_selected_brushes.empty()) return -1;
+    return static_cast<jlong>((static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu)<<32) |
+                              static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu));
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
@@ -736,7 +823,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         rebuild_edited_map(ignored);
         g_selected_entity = entity_index;
         g_selected_brush = brush_index;
-        build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+        refresh_selection_wireframe();
         return env->NewStringUTF(error.c_str());
     }
     g_selected_entity = entity_index;
@@ -747,6 +834,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeResize(JNIEnv*, jobject, jint width, jint height) {
+    g_viewport_width=std::max(1,static_cast<int>(width)); g_viewport_height=std::max(1,static_cast<int>(height));
     if (g_viewport) g_viewport->resize(width,height);
 }
 
@@ -968,14 +1056,12 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
 
     const auto document_before = g_document;
     const std::size_t undo_size_before = g_undo_stack.size();
-    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    if (g_selected_brushes.empty()) g_selected_brushes.emplace_back(g_selected_entity,g_selected_brush);
     if (begin_move == JNI_TRUE) push_undo_state();
-    for (auto& face : brush.faces) {
-        for (auto& point : face.points) {
-            point.x += dx;
-            point.y += dy;
-            point.z += dz;
-        }
+    for (const auto& item : g_selected_brushes) {
+        if (item.first>=g_document.entities.size() || item.second>=g_document.entities[item.first].brushes.size()) continue;
+        auto& brush=g_document.entities[item.first].brushes[item.second];
+        for (auto& face:brush.faces) for (auto& point:face.points) { point.x+=dx; point.y+=dy; point.z+=dz; }
     }
 
     const std::size_t entity_index = g_selected_entity;
@@ -1191,12 +1277,14 @@ Java_com_goldsrcstudio_MainActivity_nativeSelectEntity(JNIEnv* env,jobject,jint 
     if(!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
     if(index<0 || static_cast<std::size_t>(index)>=g_document.entities.size())
         return env->NewStringUTF("Entity index is out of range.");
+    g_selected_brushes.clear();
     g_selected_entity=static_cast<std::size_t>(index);
     g_selected_brush=std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
     if(!g_document.entities[g_selected_entity].brushes.empty()) {
         g_selected_brush=0;
-        build_wireframe_for(g_mesh,g_selected_wireframe,true,g_selected_entity,g_selected_brush);
+        g_selected_brushes.emplace_back(g_selected_entity,g_selected_brush);
+        refresh_selection_wireframe();
     } else {
         append_entity_marker(g_document.entities[g_selected_entity],g_selected_wireframe);
     }
