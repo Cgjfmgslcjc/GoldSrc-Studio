@@ -36,6 +36,7 @@ public:
     bool add_archive(const std::string& source_name, wad::Archive archive);
 
     std::size_t archive_count() const noexcept { return archives_.size(); }
+    std::vector<std::string> texture_names() const;
     const std::string& archive_name(std::size_t index) const;
 
     bool find_texture(const std::string& name, TextureLocation& out) const;
