@@ -480,3 +480,32 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeSetShowTransparentEntities(JNIEnv*,jobject,jboolean show) {
     if (g_viewport) g_viewport->set_show_transparent_entities(show == JNI_TRUE);
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetEntityList(JNIEnv* env,jobject) {
+    if(!g_map_editable) return env->NewStringUTF("");
+    std::string text;
+    for(std::size_t i=0;i<g_document.entities.size();++i) {
+        const auto& entity=g_document.entities[i];
+        const auto* classname=entity.find_property("classname");
+        const auto* origin=entity.find_property("origin");
+        text += std::to_string(i) + " | " + (classname?*classname:"<unnamed>") +
+                " | " + (origin?*origin:"brush entity") + "\n";
+    }
+    return env->NewStringUTF(text.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSelectEntity(JNIEnv* env,jobject,jint index) {
+    if(!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
+    if(index<0 || static_cast<std::size_t>(index)>=g_document.entities.size())
+        return env->NewStringUTF("Entity index is out of range.");
+    g_selected_entity=static_cast<std::size_t>(index);
+    g_selected_brush=std::numeric_limits<std::size_t>::max();
+    g_selected_wireframe.clear();
+    if(!g_document.entities[g_selected_entity].brushes.empty()) {
+        g_selected_brush=0;
+        build_wireframe_for(g_mesh,g_selected_wireframe,true,g_selected_entity,g_selected_brush);
+    }
+    return nullptr;
+}
