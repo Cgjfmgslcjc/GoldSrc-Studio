@@ -39,6 +39,8 @@ std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_face = std::numeric_limits<std::size_t>::max();
 std::vector<std::pair<std::size_t, std::size_t>> g_selected_brushes;
+std::vector<std::pair<std::size_t, goldsrc::map::Brush>> g_brush_clipboard;
+float g_clipboard_offset = 16.0f;
 int g_viewport_width = 1, g_viewport_height = 1;
 goldsrc::map::Document g_document;
 std::vector<goldsrc::map::Document> g_undo_stack;
@@ -150,6 +152,23 @@ void refresh_selection_wireframe() {
         g_selected_wireframe.insert(g_selected_wireframe.end(), part.begin(), part.end());
     }
 }
+void select_brushes_from_clipboard() {
+    g_selected_brushes.clear();
+    for (const auto& item : g_brush_clipboard) {
+        if (item.first >= g_document.entities.size()) continue;
+        auto& brushes = g_document.entities[item.first].brushes;
+        if (brushes.empty()) continue;
+        g_selected_brushes.emplace_back(item.first, brushes.size() - 1);
+    }
+    if (g_selected_brushes.empty()) clear_brush_selection();
+    else {
+        g_selected_entity = g_selected_brushes.back().first;
+        g_selected_brush = g_selected_brushes.back().second;
+        g_selected_face = std::numeric_limits<std::size_t>::max();
+        refresh_selection_wireframe();
+    }
+}
+
 void clear_brush_selection() {
     g_selected_brushes.clear();
     g_selected_entity = g_selected_brush = g_selected_face = std::numeric_limits<std::size_t>::max();
@@ -228,6 +247,7 @@ Java_com_goldsrcstudio_MainActivity_nativeNewMap(JNIEnv* env, jobject) {
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_brushes.clear();
+    g_brush_clipboard.clear(); g_clipboard_offset = 16.0f;
     g_selected_wireframe.clear();
     g_wireframe.clear();
 
@@ -283,6 +303,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_face = std::numeric_limits<std::size_t>::max();
     g_selected_brushes.clear();
+    g_brush_clipboard.clear(); g_clipboard_offset = 16.0f;
     g_selected_wireframe.clear();
     build_wireframe(mesh);
 
@@ -1292,34 +1313,135 @@ Java_com_goldsrcstudio_MainActivity_nativeSelectEntity(JNIEnv* env,jobject,jint 
     return nullptr;
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
-    if (!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
-    if (g_selected_entity >= g_document.entities.size())
-        return env->NewStringUTF("Nothing is selected.");
-    auto& entity = g_document.entities[g_selected_entity];
-    if (g_selected_brush >= entity.brushes.size()) {
-        const auto* classname = entity.find_property("classname");
-        if (classname && *classname == "worldspawn")
-            return env->NewStringUTF("The worldspawn entity cannot be deleted; select one of its brushes instead.");
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeCopySelection(JNIEnv*, jobject) {
+    if (!g_map_editable || g_selected_brushes.empty()) return 0;
+    g_brush_clipboard.clear();
+    for (const auto& item : g_selected_brushes) {
+        if (item.first >= g_document.entities.size() ||
+            item.second >= g_document.entities[item.first].brushes.size()) continue;
+        g_brush_clipboard.emplace_back(item.first, g_document.entities[item.first].brushes[item.second]);
     }
-    const auto document_before = g_document;
-    const std::size_t undo_size_before = g_undo_stack.size();
+    g_clipboard_offset = 16.0f;
+    return static_cast<jint>(g_brush_clipboard.size());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_goldsrcstudio_MainActivity_nativePasteSelection(JNIEnv*, jobject) {
+    if (!g_map_editable || g_brush_clipboard.empty()) return 0;
+    const auto before = g_document;
+    const auto undo_size = g_undo_stack.size();
+    std::vector<std::pair<std::size_t,std::size_t>> pasted;
     push_undo_state();
-    if (g_selected_brush < entity.brushes.size()) {
-        entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
-    } else {
-        g_document.entities.erase(g_document.entities.begin() + static_cast<std::ptrdiff_t>(g_selected_entity));
+    for (const auto& item : g_brush_clipboard) {
+        if (item.first >= g_document.entities.size()) continue;
+        auto brush = item.second;
+        for (auto& face : brush.faces) for (auto& point : face.points) {
+            point.x += g_clipboard_offset;
+            point.y += g_clipboard_offset;
+            point.z += g_clipboard_offset;
+        }
+        auto& target = g_document.entities[item.first].brushes;
+        target.push_back(std::move(brush));
+        pasted.emplace_back(item.first,target.size()-1);
+    }
+    if (pasted.empty()) {
+        g_undo_stack.resize(undo_size);
+        return 0;
     }
     std::string error;
     if (!rebuild_edited_map(error)) {
-        rollback_failed_edit(document_before, undo_size_before, error);
+        rollback_failed_edit(before,undo_size,error);
+        return 0;
+    }
+    g_selected_brushes = std::move(pasted);
+    g_selected_entity = g_selected_brushes.back().first;
+    g_selected_brush = g_selected_brushes.back().second;
+    g_selected_face = std::numeric_limits<std::size_t>::max();
+    refresh_selection_wireframe();
+    g_clipboard_offset += 16.0f;
+    return static_cast<jint>(g_selected_brushes.size());
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeDuplicateSelection(JNIEnv*, jobject) {
+    if (!g_map_editable || g_selected_brushes.empty()) return 0;
+    g_brush_clipboard.clear();
+    for (const auto& item : g_selected_brushes) {
+        if (item.first >= g_document.entities.size() ||
+            item.second >= g_document.entities[item.first].brushes.size()) continue;
+        g_brush_clipboard.emplace_back(item.first,g_document.entities[item.first].brushes[item.second]);
+    }
+    g_clipboard_offset = 16.0f;
+    // Duplicate is one atomic edit and leaves the newly created copies selected.
+    const auto before = g_document;
+    const auto undo_size = g_undo_stack.size();
+    std::vector<std::pair<std::size_t,std::size_t>> duplicated;
+    push_undo_state();
+    for (const auto& item : g_brush_clipboard) {
+        if (item.first >= g_document.entities.size()) continue;
+        auto brush = item.second;
+        for (auto& face : brush.faces) for (auto& point : face.points) {
+            point.x += g_clipboard_offset; point.y += g_clipboard_offset; point.z += g_clipboard_offset;
+        }
+        auto& target = g_document.entities[item.first].brushes;
+        target.push_back(std::move(brush));
+        duplicated.emplace_back(item.first,target.size()-1);
+    }
+    if (duplicated.empty()) { g_undo_stack.resize(undo_size); return 0; }
+    std::string error;
+    if (!rebuild_edited_map(error)) { rollback_failed_edit(before,undo_size,error); return 0; }
+    g_selected_brushes = std::move(duplicated);
+    g_selected_entity = g_selected_brushes.back().first;
+    g_selected_brush = g_selected_brushes.back().second;
+    g_selected_face = std::numeric_limits<std::size_t>::max();
+    refresh_selection_wireframe();
+    return static_cast<jint>(g_selected_brushes.size());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
+    if (!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
+    if (!g_selected_brushes.empty()) {
+        const auto before = g_document;
+        const auto undo_size = g_undo_stack.size();
+        auto selected = g_selected_brushes;
+        std::sort(selected.begin(), selected.end(), [](const auto& a,const auto& b) {
+            return a.first != b.first ? a.first > b.first : a.second > b.second;
+        });
+        push_undo_state();
+        for (const auto& item : selected) {
+            if (item.first >= g_document.entities.size()) continue;
+            auto& brushes = g_document.entities[item.first].brushes;
+            if (item.second < brushes.size())
+                brushes.erase(brushes.begin()+static_cast<std::ptrdiff_t>(item.second));
+        }
+        std::string error;
+        if (!rebuild_edited_map(error)) {
+            rollback_failed_edit(before,undo_size,error);
+            return env->NewStringUTF(error.c_str());
+        }
+        clear_brush_selection();
+        return nullptr;
+    }
+    if (g_selected_entity >= g_document.entities.size())
+        return env->NewStringUTF("Nothing is selected.");
+    const auto* classname = g_document.entities[g_selected_entity].find_property("classname");
+    if (classname && *classname == "worldspawn")
+        return env->NewStringUTF("The worldspawn entity cannot be deleted.");
+    const auto before = g_document;
+    const auto undo_size = g_undo_stack.size();
+    push_undo_state();
+    g_document.entities.erase(g_document.entities.begin()+static_cast<std::ptrdiff_t>(g_selected_entity));
+    std::string error;
+    if (!rebuild_edited_map(error)) {
+        rollback_failed_edit(before,undo_size,error);
         return env->NewStringUTF(error.c_str());
     }
     clear_brush_selection();
     return nullptr;
 }
-
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeUndo(JNIEnv* env,jobject) {
     if(!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
