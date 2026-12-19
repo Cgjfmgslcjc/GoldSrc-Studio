@@ -244,6 +244,7 @@ class MainActivity : Activity() {
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
     external fun nativeGetEntityList(): String?
     external fun nativeSelectEntity(index: Int): String?
+    external fun nativeDeleteSelection(): String?
     external fun nativeSerializeMap(): String?
     external fun nativeZoom(factor: Float)
     external fun nativeSetShowTransparentEntities(show: Boolean)
@@ -385,6 +386,7 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "Add Entity") { createEntityDialog() }
         addToolbarButton(bar, "Entities") { showEntityList() }
         addToolbarButton(bar, "Properties") { editSelectedProperty() }
+        addToolbarButton(bar, "Delete") { deleteSelection() }
         addToolbarButton(bar, "Save MAP") { saveMap() }
         addToolbarButton(bar, "Transparent: ON") {
             showTransparentEntities = !showTransparentEntities
@@ -516,6 +518,23 @@ class MainActivity : Activity() {
                     }.setNegativeButton("Close", null).show()
             }
         }
+    }
+
+
+    private fun deleteSelection() {
+        AlertDialog.Builder(this)
+            .setTitle("Delete selected object?")
+            .setMessage("The selected brush or entity will be removed from the MAP.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                surface.queueEvent {
+                    val error = nativeDeleteSelection()
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "Selected object deleted." }
+                    } else runOnUiThread { showMessage(error) }
+                }
+            }.show()
     }
 
     private fun editSelectedProperty() {
