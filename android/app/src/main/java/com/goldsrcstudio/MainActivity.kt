@@ -718,9 +718,9 @@ class MainActivity : Activity() {
                             queueEvent {
                                 val selected=nativePick3D(event.x,event.y,additive)
                                 val outline=nativeGetSelectedWireframe()
-                                val tv=if(selected>=0L) nativeGetSelectedBrushVertices(0) else FloatArray(0)
-                                val fv=if(selected>=0L) nativeGetSelectedBrushVertices(1) else FloatArray(0)
-                                val sv=if(selected>=0L) nativeGetSelectedBrushVertices(2) else FloatArray(0)
+                                val tv=nativeGetSelectedBrushVertices(0)
+                                val fv=nativeGetSelectedBrushVertices(1)
+                                val sv=nativeGetSelectedBrushVertices(2)
                                 runOnUiThread {
                                     topView.setSelectedWireframe(outline); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
                                     topView.setSelectedVertices(tv); frontView.setSelectedVertices(fv); sideView.setSelectedVertices(sv)
@@ -1252,9 +1252,9 @@ class MainActivity : Activity() {
         surface.queueEvent {
             val selected = nativePickOrthographic(view, worldH, worldV, additive)
             val outline = nativeGetSelectedWireframe()
-            val topVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(0) else FloatArray(0)
-            val frontVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(1) else FloatArray(0)
-            val sideVertices = if (selected >= 0L) nativeGetSelectedBrushVertices(2) else FloatArray(0)
+            val topVertices = nativeGetSelectedBrushVertices(0)
+            val frontVertices = nativeGetSelectedBrushVertices(1)
+            val sideVertices = nativeGetSelectedBrushVertices(2)
             runOnUiThread {
                 topView.setSelectedWireframe(outline)
                 frontView.setSelectedWireframe(outline)
