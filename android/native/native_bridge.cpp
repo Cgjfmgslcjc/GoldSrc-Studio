@@ -8,6 +8,8 @@
 #include "goldsrc/viewport.hpp"
 #include "goldsrc/geometry.hpp"
 
+// BSP surfaces are triangulated by the shared core decompiler before GPU upload.
+
 #include <jni.h>
 #include <algorithm>
 #include <array>
