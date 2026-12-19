@@ -1293,7 +1293,7 @@ class MainActivity : Activity() {
                                 val width = data[0]
                                 val height = data[1]
                                 if (width > 0 && height > 0 && data.size == width * height + 2) {
-                                    preview.setImageBitmap(Bitmap.createBitmap(data.copyOfRange(2, data.size), width, height, Bitmap.Config.ARGB_8888))
+                                    preview.setImageBitmap(Bitmap.createBitmap(data, 2, width, width, height, Bitmap.Config.ARGB_8888))
                                 }
                             }
                         }
