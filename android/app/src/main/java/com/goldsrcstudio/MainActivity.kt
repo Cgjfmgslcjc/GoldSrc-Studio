@@ -1054,10 +1054,16 @@ class MainActivity : Activity() {
                         surface.queueEvent {
                             val error = nativeSelectEntity(which)
                             val outline = if (error == null) nativeGetSelectedWireframe() else FloatArray(0)
+                            val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else FloatArray(0)
+                            val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else FloatArray(0)
+                            val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else FloatArray(0)
                             runOnUiThread {
                                 topView.setSelectedWireframe(outline)
                                 frontView.setSelectedWireframe(outline)
                                 sideView.setSelectedWireframe(outline)
+                                topView.setSelectedVertices(topVertices)
+                                frontView.setSelectedVertices(frontVertices)
+                                sideView.setSelectedVertices(sideVertices)
                                 if (error == null) status.text = "已选择实体 $which"
                                 else showMessage(error)
                             }
@@ -1272,12 +1278,18 @@ class MainActivity : Activity() {
                     if (error == null) surface.requestRender()
                     val wireframe = if (error == null) nativeGetWireframe() else null
                     val selected = if (error == null) nativeGetSelectedWireframe() else null
+                    val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+                    val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+                    val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
                     runOnUiThread {
                         if (error == null) {
                             setMapWireframe(wireframe!!)
                             topView.setSelectedWireframe(selected!!)
                             frontView.setSelectedWireframe(selected)
                             sideView.setSelectedWireframe(selected)
+                            topView.setSelectedVertices(topVertices!!)
+                            frontView.setSelectedVertices(frontVertices!!)
+                            sideView.setSelectedVertices(sideVertices!!)
                             status.text = "实体块已缩放：\${v[0]} × \${v[1]} × \${v[2]}"
                         } else showMessage(error)
                     }
@@ -1306,12 +1318,18 @@ class MainActivity : Activity() {
                     if (error == null) surface.requestRender()
                     val wireframe = if (error == null) nativeGetWireframe() else null
                     val selected = if (error == null) nativeGetSelectedWireframe() else null
+                    val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+                    val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+                    val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
                     runOnUiThread {
                         if (error == null) {
                             setMapWireframe(wireframe!!)
                             topView.setSelectedWireframe(selected!!)
                             frontView.setSelectedWireframe(selected)
                             sideView.setSelectedWireframe(selected)
+                            topView.setSelectedVertices(topVertices!!)
+                            frontView.setSelectedVertices(frontVertices!!)
+                            sideView.setSelectedVertices(sideVertices!!)
                             status.text = "实体块已绕 Z 轴旋转 \${degrees}°。"
                         } else showMessage(error)
                     }
@@ -1326,6 +1344,9 @@ class MainActivity : Activity() {
             if (error == null) surface.requestRender()
             val wireframe = if (error == null) nativeGetWireframe() else null
             val selected = if (error == null) nativeGetSelectedWireframe() else null
+            val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+            val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+            val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
             runOnUiThread {
                 if (error == null) {
                     nativeWireframeCache = wireframe!!
@@ -1335,6 +1356,9 @@ class MainActivity : Activity() {
                     topView.setSelectedWireframe(selected!!)
                     frontView.setSelectedWireframe(selected)
                     sideView.setSelectedWireframe(selected)
+                    topView.setSelectedVertices(topVertices!!)
+                    frontView.setSelectedVertices(frontVertices!!)
+                    sideView.setSelectedVertices(sideVertices!!)
                     status.text = "正在移动选中实体块。"
                 } else if (error != "Nothing is selected.") {
                     status.text = error
@@ -1460,6 +1484,9 @@ class MainActivity : Activity() {
                             if (error == null) surface.requestRender()
                             val wireframe = if (error == null) nativeGetWireframe() else null
                             val selected = if (error == null) nativeGetSelectedWireframe() else null
+                            val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
+                            val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
+                            val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
                             runOnUiThread {
                                 if (error != null) showMessage(error)
                                 else {
@@ -1470,6 +1497,9 @@ class MainActivity : Activity() {
                                     topView.setSelectedWireframe(selected!!)
                                     frontView.setSelectedWireframe(selected)
                                     sideView.setSelectedWireframe(selected)
+                                    topView.setSelectedVertices(topVertices!!)
+                                    frontView.setSelectedVertices(frontVertices!!)
+                                    sideView.setSelectedVertices(sideVertices!!)
                                     status.text = "已将纹理 $name 应用到选中的表面。"
                                     dialog.dismiss()
                                 }
