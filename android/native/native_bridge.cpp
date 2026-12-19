@@ -35,8 +35,17 @@ goldsrc::renderer::Mesh g_mesh;
 std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
 goldsrc::map::Document g_document;
+std::vector<goldsrc::map::Document> g_undo_stack;
+std::vector<goldsrc::map::Document> g_redo_stack;
 bool g_map_editable = false;
 bool g_show_transparent_entities = true;
+
+void push_undo_state() {
+    if (!g_map_editable) return;
+    g_undo_stack.push_back(g_document);
+    if (g_undo_stack.size() > 64) g_undo_stack.erase(g_undo_stack.begin());
+    g_redo_stack.clear();
+}
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -194,6 +203,8 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
 
     g_materials = std::move(materials);
     g_document = std::move(document);
+    g_undo_stack.clear();
+    g_redo_stack.clear();
     g_map_editable = true;
     g_mesh = mesh;
     g_selected_entity = std::numeric_limits<std::size_t>::max();
@@ -252,6 +263,8 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     g_mesh = std::move(mesh);
     g_map_editable = false;
     g_document = {};
+    g_undo_stack.clear();
+    g_redo_stack.clear();
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
@@ -435,6 +448,7 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrush(JNIEnv* env,jobject,jfloat
       face.texture=names[i]; face.mapping=goldsrc::map::TextureMapping::Legacy;
       face.scale_u=1;face.scale_v=1; brush.faces.push_back(std::move(face));
     }
+    push_undo_state();
     g_document.entities[ensure_worldspawn()].brushes.push_back(std::move(brush));
     std::string error;
     if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
@@ -450,6 +464,7 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstri
     std::string name(raw); env->ReleaseStringUTFChars(classname,raw);
     if(name.empty()||name.size()>128||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))
       return env->NewStringUTF("Invalid entity classname or origin.");
+    push_undo_state();
     goldsrc::map::Entity entity; entity.set_property("classname",name);
     entity.set_property("origin",std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z));
     g_document.entities.push_back(std::move(entity));
@@ -467,6 +482,7 @@ Java_com_goldsrcstudio_MainActivity_nativeSetSelectedEntityProperty(JNIEnv* env,
     if(!k||!v) { if(k)env->ReleaseStringUTFChars(key,k);if(v)env->ReleaseStringUTFChars(value,v);return env->NewStringUTF("Could not read property."); }
     std::string ks(k),vs(v);env->ReleaseStringUTFChars(key,k);env->ReleaseStringUTFChars(value,v);
     if(ks.empty()||ks.size()>128||vs.size()>1024) return env->NewStringUTF("Property is empty or too long.");
+    push_undo_state();
     g_document.entities[g_selected_entity].set_property(ks,vs);
     std::string error;
     if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
@@ -539,6 +555,7 @@ Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
     if (!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
     if (g_selected_entity >= g_document.entities.size())
         return env->NewStringUTF("Nothing is selected.");
+    push_undo_state();
     auto& entity = g_document.entities[g_selected_entity];
     if (g_selected_brush < entity.brushes.size()) {
         entity.brushes.erase(entity.brushes.begin() + static_cast<std::ptrdiff_t>(g_selected_brush));
@@ -550,5 +567,29 @@ Java_com_goldsrcstudio_MainActivity_nativeDeleteSelection(JNIEnv* env,jobject) {
     }
     std::string error;
     if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeUndo(JNIEnv* env,jobject) {
+    if(!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
+    if(g_undo_stack.empty()) return env->NewStringUTF("Nothing to undo.");
+    g_redo_stack.push_back(g_document);
+    g_document=std::move(g_undo_stack.back());
+    g_undo_stack.pop_back();
+    std::string error;
+    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeRedo(JNIEnv* env,jobject) {
+    if(!g_map_editable) return env->NewStringUTF("BSP imports are read-only.");
+    if(g_redo_stack.empty()) return env->NewStringUTF("Nothing to redo.");
+    g_undo_stack.push_back(g_document);
+    g_document=std::move(g_redo_stack.back());
+    g_redo_stack.pop_back();
+    std::string error;
+    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
     return nullptr;
 }
