@@ -242,7 +242,7 @@ private class QuadViewportLayout(context: android.content.Context) : ViewGroup(c
     private val dividerPaint = Paint().apply { color = Color.rgb(24, 27, 31); strokeWidth = 2f * density }
     init { setWillNotDraw(false) }
     override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
-        ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
