@@ -50,6 +50,35 @@ goldsrc::bsp::Document tetrahedron() {
     put32(model,56,0); put32(model,60,4);
     return d;
 }
+goldsrc::bsp::Document collinear_first_face() {
+    using goldsrc::bsp::LumpIndex;
+    goldsrc::bsp::Document d;
+    auto& vertices=d.lump(LumpIndex::Vertices).data;
+    vertices.resize(5*12);
+    const float points[5][3]={{0,0,0},{64,0,0},{128,0,0},{128,64,0},{0,64,0}};
+    for(int i=0;i<5;++i) for(int a=0;a<3;++a) putf(vertices,i*12+a*4,points[i][a]);
+    auto& edges=d.lump(LumpIndex::Edges).data;
+    auto& surf=d.lump(LumpIndex::SurfEdges).data;
+    edges.resize(5*4); surf.resize(5*4);
+    for(int i=0;i<5;++i) {
+        put16(edges,i*4,static_cast<std::uint16_t>(i));
+        put16(edges,i*4+2,static_cast<std::uint16_t>((i+1)%5));
+        put32(surf,i*4,static_cast<std::uint32_t>(i));
+    }
+    auto& planes=d.lump(LumpIndex::Planes).data;
+    planes.resize(20);
+    putf(planes,0,0); putf(planes,4,0); putf(planes,8,-1); putf(planes,12,0);
+    auto& texinfo=d.lump(LumpIndex::TexInfo).data;
+    texinfo.resize(40);
+    putf(texinfo,0,1); putf(texinfo,20,1); put32(texinfo,32,0xffffffffu);
+    auto& faces=d.lump(LumpIndex::Faces).data;
+    faces.resize(20);
+    put16(faces,0,0); put32(faces,4,0); put16(faces,8,5); put16(faces,10,0);
+    auto& models=d.lump(LumpIndex::Models).data;
+    models.resize(64);
+    put32(models,56,0); put32(models,60,1);
+    return d;
+}
 }
 int main() {
     auto bsp=tetrahedron();
@@ -87,6 +116,23 @@ int main() {
     const float rnz=(rb.position.x-ra.position.x)*(rc.position.y-ra.position.y)-
                     (rb.position.y-ra.position.y)*(rc.position.x-ra.position.x);
     assert(rnx*ra.normal.x+rny*ra.normal.y+rnz*ra.normal.z > 0.0f);
+
+    // Collinear first surfedges must not make the whole BSP face use an
+    // arbitrary winding or generate a degenerate first fan triangle.
+    auto collinear=collinear_first_face();
+    assert(goldsrc::renderer::decompile_bsp(collinear,mesh,&error));
+    assert(mesh.faces.size()==1);
+    assert(mesh.faces.front().index_count==9);
+    for(std::size_t i=0;i<mesh.faces.front().index_count;i+=3) {
+        const auto base=mesh.faces.front().first_index+i;
+        const auto& a=mesh.vertices[mesh.indices[base]];
+        const auto& b=mesh.vertices[mesh.indices[base+1]];
+        const auto& c=mesh.vertices[mesh.indices[base+2]];
+        const float abx=b.position.x-a.position.x, aby=b.position.y-a.position.y, abz=b.position.z-a.position.z;
+        const float acx=c.position.x-a.position.x, acy=c.position.y-a.position.y, acz=c.position.z-a.position.z;
+        const float nx=aby*acz-abz*acy, ny=abz*acx-abx*acz, nz=abx*acy-aby*acx;
+        assert(nx*a.normal.x+ny*a.normal.y+nz*a.normal.z > 0.0f);
+    }
 
     auto broken=tetrahedron();
     auto& surf=broken.lump(goldsrc::bsp::LumpIndex::SurfEdges).data;
