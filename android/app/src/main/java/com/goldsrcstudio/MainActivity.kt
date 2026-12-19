@@ -346,6 +346,7 @@ class MainActivity : Activity() {
     private var toolStripExpanded = true
     private var previousX = 0f
     private var previousY = 0f
+    private var cameraMultiTouchGesture = false
     private val wadFiles = ArrayList<ByteArray>()
     private var loadedMapBytes: ByteArray? = null
     private var loadedBspBytes: ByteArray? = null
@@ -390,7 +391,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(38, 41, 46))
         }
-        root.addView(buildToolbar(), LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(buildToolbar(), LinearLayout.LayoutParams(-1, dp(66)))
 
         val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -416,16 +417,36 @@ class MainActivity : Activity() {
                 cameraScaleDetector.onTouchEvent(event)
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        previousX = event.x; previousY = event.y
+                        cameraMultiTouchGesture = false
+                        previousX = event.x
+                        previousY = event.y
+                        return true
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        cameraMultiTouchGesture = true
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        if (!cameraScaleDetector.isInProgress && event.pointerCount == 1) {
+                        if (!cameraMultiTouchGesture && !cameraScaleDetector.isInProgress &&
+                            event.pointerCount == 1) {
                             val dx = event.x - previousX
                             val dy = event.y - previousY
                             queueEvent { nativeRotate(dx, dy); requestRender() }
+                            previousX = event.x
+                            previousY = event.y
                         }
-                        previousX = event.x; previousY = event.y
+                        return true
+                    }
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        val remainingIndex = if (event.actionIndex == 0) 1 else 0
+                        if (remainingIndex < event.pointerCount) {
+                            previousX = event.getX(remainingIndex)
+                            previousY = event.getY(remainingIndex)
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        cameraMultiTouchGesture = false
                         return true
                     }
                 }
@@ -472,7 +493,7 @@ class MainActivity : Activity() {
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         status = TextView(this).apply {
-            text = "就绪  |  GoldSrc 地图编辑器  |  单指拖动：平移 · 双指捏合：缩放"
+            text = "就绪  |  GoldSrc 地图编辑器  |  三维视图：拖动转向 · 双指捏合：前进/后退"
             setTextColor(Color.rgb(210, 214, 220))
             textSize = 11f
             gravity = Gravity.CENTER_VERTICAL
@@ -484,6 +505,50 @@ class MainActivity : Activity() {
     }
 
     private fun buildToolbar(): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(48, 52, 58))
+        }
+        val menuBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), 0, dp(5), 0)
+            setBackgroundColor(Color.rgb(38, 41, 46))
+        }
+        addToolbarMenu(menuBar, "文件", listOf(
+            "打开 MAP" to { chooseMap() },
+            "打开 BSP" to { chooseBsp() },
+            "添加 WAD 贴图包" to { chooseWads() },
+            "保存 MAP" to { saveMap() }
+        ))
+        addToolbarMenu(menuBar, "编辑", listOf(
+            "撤销" to { runHistoryCommand(true) },
+            "重做" to { runHistoryCommand(false) },
+            "删除所选对象" to { deleteSelection() }
+        ))
+        addToolbarMenu(menuBar, "视图", listOf(
+            "适配二维视图" to {
+                topView.setWireframe(nativeWireframeCache)
+                frontView.setWireframe(nativeWireframeCache)
+                sideView.setWireframe(nativeWireframeCache)
+            },
+            "切换透明实体显示" to {
+                showTransparentEntities = !showTransparentEntities
+                surface.queueEvent {
+                    nativeSetShowTransparentEntities(showTransparentEntities)
+                    surface.requestRender()
+                }
+                status.text = if (showTransparentEntities) "透明实体已显示。" else "透明实体已隐藏。"
+            }
+        ))
+        addToolbarMenu(menuBar, "工具", listOf(
+            "创建实体块" to { createBrush() },
+            "创建点实体" to { createEntityDialog() },
+            "实体列表" to { showEntityList() },
+            "编辑属性" to { editSelectedProperty() }
+        ))
+        container.addView(menuBar, LinearLayout.LayoutParams(-1, dp(28)))
+
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.rgb(54, 58, 64))
@@ -491,62 +556,88 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(3), dp(8), dp(3))
+            setPadding(dp(4), dp(2), dp(4), dp(2))
             setBackgroundColor(Color.rgb(54, 58, 64))
         }
-        val title = TextView(this).apply {
-            text = "GOLDSRC 地图编辑器"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            letterSpacing = 0.06f
-            setPadding(dp(5), 0, dp(12), 0)
-        }
-        bar.addView(title, LinearLayout.LayoutParams(-2, -1))
-        addToolbarButton(bar, "打开 MAP") { chooseMap() }
-        addToolbarButton(bar, "打开 BSP") { chooseBsp() }
-        addToolbarButton(bar, "添加 WAD") { chooseWads() }
-        addToolbarButton(bar, "二维视图适配") {
+        addToolbarButton(bar, "MAP") { chooseMap() }
+        addToolbarButton(bar, "BSP") { chooseBsp() }
+        addToolbarButton(bar, "WAD") { chooseWads() }
+        addToolbarButton(bar, "适配") {
             topView.setWireframe(nativeWireframeCache)
             frontView.setWireframe(nativeWireframeCache)
             sideView.setWireframe(nativeWireframeCache)
         }
-        addToolbarButton(bar, "创建实体块") { createBrush() }
-        addToolbarButton(bar, "创建实体") { createEntityDialog() }
-        addToolbarButton(bar, "实体列表") { showEntityList() }
+        addToolbarSeparator(bar)
+        addToolbarButton(bar, "实体块") { createBrush() }
+        addToolbarButton(bar, "实体") { createEntityDialog() }
+        addToolbarButton(bar, "列表") { showEntityList() }
         addToolbarButton(bar, "属性") { editSelectedProperty() }
+        addToolbarSeparator(bar)
         addToolbarButton(bar, "删除") { deleteSelection() }
         addToolbarButton(bar, "撤销") { runHistoryCommand(true) }
         addToolbarButton(bar, "重做") { runHistoryCommand(false) }
-        addToolbarButton(bar, "保存 MAP") { saveMap() }
-        addToolbarButton(bar, "透明实体：开") {
+        addToolbarSeparator(bar)
+        addToolbarButton(bar, "保存") { saveMap() }
+        addToolbarButton(bar, if (showTransparentEntities) "透显：开" else "透显：关") {
             showTransparentEntities = !showTransparentEntities
-            surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities); surface.requestRender() }
+            surface.queueEvent {
+                nativeSetShowTransparentEntities(showTransparentEntities)
+                surface.requestRender()
+            }
             status.text = if (showTransparentEntities) "透明实体已显示。" else "透明实体已隐藏。"
         }
-        val hint = TextView(this).apply {
-            text = "MAP / WAD 工作区"
-            setTextColor(Color.rgb(190, 196, 205))
-            textSize = 11f
-        }
-        bar.addView(hint)
         scroll.addView(bar, ViewGroup.LayoutParams(-2, -1))
-        return scroll
+        container.addView(scroll, LinearLayout.LayoutParams(-1, dp(38)))
+        return container
+    }
+
+    private fun addToolbarMenu(
+        parent: LinearLayout,
+        label: String,
+        items: List<Pair<String, () -> Unit>>
+    ) {
+        val item = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            textSize = 12f
+            setTextColor(Color.rgb(230, 233, 238))
+            setPadding(dp(12), 0, dp(12), 0)
+            isClickable = true
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(label)
+                    .setItems(items.map { it.first }.toTypedArray()) { _, which ->
+                        items[which].second()
+                    }
+                    .show()
+            }
+        }
+        parent.addView(item, LinearLayout.LayoutParams(-2, -1))
+    }
+
+    private fun addToolbarSeparator(parent: LinearLayout) {
+        val separator = View(this).apply { setBackgroundColor(Color.rgb(95, 100, 108)) }
+        parent.addView(separator, LinearLayout.LayoutParams(dp(1), dp(22)).apply {
+            setMargins(dp(3), 0, dp(3), 0)
+        })
     }
 
     private var nativeWireframeCache = FloatArray(0)
 
     private fun addToolbarButton(parent: LinearLayout, label: String, action: () -> Unit) {
-        val button = Button(this).apply {
+        val button = TextView(this).apply {
             text = label
-            textSize = 11f
-            isAllCaps = false
-            minHeight = dp(38)
-            minimumHeight = dp(38)
+            gravity = Gravity.CENTER
+            textSize = 10f
+            setTextColor(Color.rgb(226, 230, 236))
             setPadding(dp(8), 0, dp(8), 0)
+            minWidth = dp(38)
+            isClickable = true
+            setBackgroundColor(Color.rgb(66, 71, 79))
             setOnClickListener { action() }
         }
-        parent.addView(button, LinearLayout.LayoutParams(-2, -1).apply {
-            setMargins(dp(3), 0, dp(3), 0)
+        parent.addView(button, LinearLayout.LayoutParams(-2, dp(30)).apply {
+            setMargins(dp(2), 0, dp(2), 0)
         })
     }
 
