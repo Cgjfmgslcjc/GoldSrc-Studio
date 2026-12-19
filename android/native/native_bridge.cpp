@@ -32,6 +32,8 @@ std::vector<float> g_selected_wireframe;
 goldsrc::renderer::Mesh g_mesh;
 std::size_t g_selected_entity = std::numeric_limits<std::size_t>::max();
 std::size_t g_selected_brush = std::numeric_limits<std::size_t>::max();
+goldsrc::map::Document g_document;
+bool g_map_editable = false;
 
 goldsrc::renderer::Mesh make_demo_mesh() {
     using namespace goldsrc::renderer;
@@ -170,6 +172,8 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
 
     g_materials = std::move(materials);
+    g_document = std::move(document);
+    g_map_editable = true;
     g_mesh = mesh;
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
@@ -225,6 +229,8 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadBsp(JNIEnv* env, jobject, jbyteArr
     std::string error;
     if (!g_viewport->upload(mesh, error)) return env->NewStringUTF(error.c_str());
     g_mesh = std::move(mesh);
+    g_map_editable = false;
+    g_document = {};
     g_selected_entity = std::numeric_limits<std::size_t>::max();
     g_selected_brush = std::numeric_limits<std::size_t>::max();
     g_selected_wireframe.clear();
@@ -348,4 +354,124 @@ Java_com_goldsrcstudio_MainActivity_nativeRotate(JNIEnv*, jobject, jfloat dx, jf
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeRelease(JNIEnv*, jobject) {
     g_viewport.reset();
+}
+
+
+namespace {
+bool rebuild_edited_map(std::string& error) {
+    if (!g_map_editable) { error = "Open a MAP file before editing; BSP imports are read-only."; return false; }
+    goldsrc::renderer::Mesh mesh;
+    goldsrc::renderer::Error render_error;
+    if (!goldsrc::renderer::build_map_mesh(g_document, g_materials, mesh, &render_error)) {
+        error = render_error.message; return false;
+    }
+    if (!g_viewport || !g_viewport->upload(mesh, error)) return false;
+    g_mesh = std::move(mesh);
+    g_selected_wireframe.clear();
+    g_selected_entity = std::numeric_limits<std::size_t>::max();
+    g_selected_brush = std::numeric_limits<std::size_t>::max();
+    build_wireframe(g_mesh);
+    if (!g_mesh.vertices.empty()) {
+        goldsrc::map::Vec3 lo=g_mesh.vertices.front().position, hi=lo;
+        for (const auto& v:g_mesh.vertices) {
+            lo.x=std::min(lo.x,v.position.x); lo.y=std::min(lo.y,v.position.y); lo.z=std::min(lo.z,v.position.z);
+            hi.x=std::max(hi.x,v.position.x); hi.y=std::max(hi.y,v.position.y); hi.z=std::max(hi.z,v.position.z);
+        }
+        g_camera.target={(lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f,(lo.z+hi.z)*.5f};
+    }
+    return true;
+}
+std::size_t ensure_worldspawn() {
+    for (std::size_t i=0;i<g_document.entities.size();++i) {
+        const auto* c=g_document.entities[i].find_property("classname");
+        if (c && *c=="worldspawn") return i;
+    }
+    goldsrc::map::Entity world;
+    world.set_property("classname","worldspawn");
+    g_document.entities.insert(g_document.entities.begin(),std::move(world));
+    return 0;
+}
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeCreateBrush(JNIEnv* env,jobject,jfloat cx,jfloat cy,jfloat cz,jfloat size) {
+    if (!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
+    if (!std::isfinite(cx)||!std::isfinite(cy)||!std::isfinite(cz)||!std::isfinite(size)||size<8||size>8192)
+        return env->NewStringUTF("Invalid brush position or size.");
+    const float a=size*.5f,x0=cx-a,x1=cx+a,y0=cy-a,y1=cy+a,z0=cz-a,z1=cz+a;
+    const goldsrc::map::Vec3 p[6][3]={
+      {{x1,y0,z0},{x1,y1,z0},{x1,y1,z1}},
+      {{x0,y0,z0},{x0,y0,z1},{x0,y1,z1}},
+      {{x0,y1,z0},{x0,y1,z1},{x1,y1,z1}},
+      {{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}},
+      {{x0,y0,z1},{x1,y0,z1},{x1,y1,z1}},
+      {{x0,y0,z0},{x0,y1,z0},{x1,y1,z0}}
+    };
+    goldsrc::map::Brush brush;
+    const char* names[]={"STONE","STONE","STONE","STONE","STONE","STONE"};
+    for(int i=0;i<6;++i) {
+      goldsrc::map::Face face; face.points[0]=p[i][0];face.points[1]=p[i][1];face.points[2]=p[i][2];
+      face.texture=names[i]; face.mapping=goldsrc::map::TextureMapping::Legacy;
+      face.scale_u=1;face.scale_v=1; brush.faces.push_back(std::move(face));
+    }
+    g_document.entities[ensure_worldspawn()].brushes.push_back(std::move(brush));
+    std::string error;
+    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstring classname,jfloat x,jfloat y,jfloat z) {
+    if(!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
+    if(!classname) return env->NewStringUTF("Entity classname is empty.");
+    const char* raw=env->GetStringUTFChars(classname,nullptr);
+    if(!raw) return env->NewStringUTF("Could not read entity classname.");
+    std::string name(raw); env->ReleaseStringUTFChars(classname,raw);
+    if(name.empty()||name.size()>128||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z))
+      return env->NewStringUTF("Invalid entity classname or origin.");
+    goldsrc::map::Entity entity; entity.set_property("classname",name);
+    entity.set_property("origin",std::to_string(x)+" "+std::to_string(y)+" "+std::to_string(z));
+    g_document.entities.push_back(std::move(entity));
+    std::string error;
+    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSetSelectedEntityProperty(JNIEnv* env,jobject,jstring key,jstring value) {
+    if(!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
+    if(g_selected_entity>=g_document.entities.size()) return env->NewStringUTF("Select an entity or one of its brushes first.");
+    if(!key||!value) return env->NewStringUTF("Property key and value are required.");
+    const char* k=env->GetStringUTFChars(key,nullptr); const char* v=env->GetStringUTFChars(value,nullptr);
+    if(!k||!v) { if(k)env->ReleaseStringUTFChars(key,k);if(v)env->ReleaseStringUTFChars(value,v);return env->NewStringUTF("Could not read property."); }
+    std::string ks(k),vs(v);env->ReleaseStringUTFChars(key,k);env->ReleaseStringUTFChars(value,v);
+    if(ks.empty()||ks.size()>128||vs.size()>1024) return env->NewStringUTF("Property is empty or too long.");
+    g_document.entities[g_selected_entity].set_property(ks,vs);
+    std::string error;
+    if(!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSerializeMap(JNIEnv* env,jobject) {
+    if(!g_map_editable) return env->NewStringUTF("This document is not an editable MAP.");
+    std::string output,error;
+    if(!g_document.serialize(output,&error)) return env->NewStringUTF(("ERROR:"+error).c_str());
+    return env->NewStringUTF(output.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeZoom(JNIEnv*,jobject,jfloat factor) {
+    if(!std::isfinite(factor)||factor<=0) return;
+    auto dx=g_camera.position.x-g_camera.target.x;
+    auto dy=g_camera.position.y-g_camera.target.y;
+    auto dz=g_camera.position.z-g_camera.target.z;
+    float radius=std::sqrt(dx*dx+dy*dy+dz*dz);
+    radius=std::max(8.0f,std::min(65536.0f,radius/factor));
+    const float old=std::sqrt(dx*dx+dy*dy+dz*dz);
+    if(old<1e-4f) return;
+    const float scale=radius/old;
+    g_camera.position={g_camera.target.x+dx*scale,g_camera.target.y+dy*scale,g_camera.target.z+dz*scale};
+    g_camera.near_clip=std::max(.05f,radius/2000.0f);
+    g_camera.far_clip=std::max(8192.0f,radius*16.0f);
 }
