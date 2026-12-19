@@ -1578,6 +1578,9 @@ class MainActivity : Activity() {
             val topVertices = if (error == null) nativeGetSelectedBrushVertices(0) else null
             val frontVertices = if (error == null) nativeGetSelectedBrushVertices(1) else null
             val sideVertices = if (error == null) nativeGetSelectedBrushVertices(2) else null
+            val topBounds = if (error == null) nativeGetSelectedBrushBounds(0) else null
+            val frontBounds = if (error == null) nativeGetSelectedBrushBounds(1) else null
+            val sideBounds = if (error == null) nativeGetSelectedBrushBounds(2) else null
             runOnUiThread {
                 if (error == null) {
                     nativeWireframeCache = wireframe!!
