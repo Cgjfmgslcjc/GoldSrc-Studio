@@ -1260,7 +1260,7 @@ class MainActivity : Activity() {
                     setBackgroundColor(Color.rgb(38, 41, 46))
                 }
                 val selectedLabel = TextView(this).apply {
-                    text = "选择一个纹理以查看预览"
+                    text = "选择纹理查看预览；先在正交视图点选表面，再应用纹理。"
                     setTextColor(Color.WHITE)
                     textSize = 13f
                     setPadding(0, dp(6), 0, dp(6))
