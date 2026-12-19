@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -362,6 +363,10 @@ class MainActivity : Activity() {
     }
 
     private fun buildToolbar(): View {
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(Color.rgb(54, 58, 64))
+        }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -397,15 +402,14 @@ class MainActivity : Activity() {
             surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities) }
             status.text = if (showTransparentEntities) "Transparent entities visible." else "Transparent entities hidden."
         }
-        val spacer = View(this)
-        bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
         val hint = TextView(this).apply {
             text = "MAP / WAD Workspace"
             setTextColor(Color.rgb(190, 196, 205))
             textSize = 11f
         }
         bar.addView(hint)
-        return bar
+        scroll.addView(bar, HorizontalScrollView.LayoutParams(-2, -1))
+        return scroll
     }
 
     private var nativeWireframeCache = FloatArray(0)
