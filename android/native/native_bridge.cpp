@@ -475,3 +475,8 @@ Java_com_goldsrcstudio_MainActivity_nativeZoom(JNIEnv*,jobject,jfloat factor) {
     g_camera.near_clip=std::max(.05f,radius/2000.0f);
     g_camera.far_clip=std::max(8192.0f,radius*16.0f);
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSetShowTransparentEntities(JNIEnv*,jobject,jboolean show) {
+    if (g_viewport) g_viewport->set_show_transparent_entities(show == JNI_TRUE);
+}
