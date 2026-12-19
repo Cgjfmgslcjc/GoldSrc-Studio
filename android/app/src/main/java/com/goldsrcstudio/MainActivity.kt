@@ -74,6 +74,7 @@ private class Grid2DView(
     private var panY = 0f
     private var lastX = 0f
     private var lastY = 0f
+    private var multiTouchGesture = false
     private var geometryBounds: FloatArray? = null
     private val scaleDetector = ScaleGestureDetector(context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -201,25 +202,46 @@ private class Grid2DView(
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastX = event.x; lastY = event.y
+                multiTouchGesture = false
+                lastX = event.x
+                lastY = event.y
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                multiTouchGesture = true
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
                     panX += event.x - lastX
                     panY += event.y - lastY
                     invalidate()
+                    lastX = event.x
+                    lastY = event.y
                 }
-                lastX = event.x; lastY = event.y
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val remainingIndex = if (event.actionIndex == 0) 1 else 0
+                if (remainingIndex < event.pointerCount) {
+                    lastX = event.getX(remainingIndex)
+                    lastY = event.getY(remainingIndex)
+                }
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (event.pointerCount == 1 && !scaleDetector.isInProgress) {
+                if (!multiTouchGesture && !scaleDetector.isInProgress) {
                     val cx = width * 0.5f + panX
                     val cy = height * 0.5f + panY
                     onPick((event.x - cx) / zoom, (cy - event.y) / zoom)
                 }
+                multiTouchGesture = false
                 performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                multiTouchGesture = false
+                return true
             }
         }
         return true
@@ -237,7 +259,7 @@ private class QuadViewportLayout(context: android.content.Context) : ViewGroup(c
     private var splitX = 0.5f
     private var splitY = 0.5f
     private var dragging = false
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(70, 77, 86) }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(70, 77, 86); style = Paint.Style.FILL }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(185, 193, 204); style = Paint.Style.STROKE; strokeWidth = 2f * density }
     private val dividerPaint = Paint().apply { color = Color.rgb(24, 27, 31); strokeWidth = 2f * density }
     init { setWillNotDraw(false) }
@@ -273,12 +295,12 @@ private class QuadViewportLayout(context: android.content.Context) : ViewGroup(c
         super.dispatchDraw(canvas)
         val x=width*splitX
         val y=height*splitY
-        val radius=17f*density
+        val radius=9f*density
         canvas.drawLine(x,0f,x,height.toFloat(),dividerPaint)
         canvas.drawLine(0f,y,width.toFloat(),y,dividerPaint)
-        canvas.drawCircle(x,y,radius,handlePaint)
-        canvas.drawCircle(x,y,radius,borderPaint)
-        val arm=7f*density
+        canvas.drawRect(x-radius,y-radius,x+radius,y+radius,handlePaint)
+        canvas.drawRect(x-radius,y-radius,x+radius,y+radius,borderPaint)
+        val arm=4f*density
         canvas.drawLine(x-arm,y,x+arm,y,borderPaint)
         canvas.drawLine(x,y-arm,x,y+arm,borderPaint)
     }
@@ -341,7 +363,7 @@ class MainActivity : Activity() {
     external fun nativeDraw()
     external fun nativeRotate(dx: Float, dy: Float)
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
-    external fun nativeLoadBsp(bspBytes: ByteArray): String?
+    external fun nativeLoadBsp(bspBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
     external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
@@ -421,7 +443,7 @@ class MainActivity : Activity() {
                     val savedBsp = loadedBspBytes
                     val savedMap = loadedMapBytes
                     val restoreError = when {
-                        savedBsp != null -> nativeLoadBsp(savedBsp)
+                        savedBsp != null -> nativeLoadBsp(savedBsp, loadedWadSnapshot)
                         savedMap != null -> nativeLoadMap(savedMap, loadedWadSnapshot)
                         else -> null
                     }
@@ -429,7 +451,7 @@ class MainActivity : Activity() {
                         surface.requestRender()
                         val wireframe = nativeGetWireframe()
                         runOnUiThread { setMapWireframe(wireframe) }
-                    } else if (restoreError != null) runOnUiThread { status.text = "Restore failed: $restoreError" }
+                    } else if (restoreError != null) runOnUiThread { status.text = "恢复失败：${localizeMessage(restoreError)}" }
                 }
             }
             override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -442,15 +464,15 @@ class MainActivity : Activity() {
         surface.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         surface.requestRender()
 
-        viewportGrid.addView(createPane("Top (X/Y)", topView))
-        viewportGrid.addView(createPane("3D Camera", surface))
-        viewportGrid.addView(createPane("Front (X/Z)", frontView))
-        viewportGrid.addView(createPane("Side (Y/Z)", sideView))
+        viewportGrid.addView(createPane("顶视图（X/Y）", topView))
+        viewportGrid.addView(createPane("三维视图", surface))
+        viewportGrid.addView(createPane("前视图（X/Z）", frontView))
+        viewportGrid.addView(createPane("侧视图（Y/Z）", sideView))
         workspace.addView(viewportGrid, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         status = TextView(this).apply {
-            text = "Ready  |  GoldSrc MAP editor  |  Drag: pan  ·  Pinch: zoom"
+            text = "就绪  |  GoldSrc 地图编辑器  |  单指拖动：平移 · 双指捏合：缩放"
             setTextColor(Color.rgb(210, 214, 220))
             textSize = 11f
             gravity = Gravity.CENTER_VERTICAL
@@ -480,29 +502,29 @@ class MainActivity : Activity() {
             setPadding(dp(5), 0, dp(12), 0)
         }
         bar.addView(title, LinearLayout.LayoutParams(-2, -1))
-        addToolbarButton(bar, "Open MAP") { chooseMap() }
-        addToolbarButton(bar, "Open BSP") { chooseBsp() }
-        addToolbarButton(bar, "Add WAD") { chooseWads() }
-        addToolbarButton(bar, "Fit 2D") {
+        addToolbarButton(bar, "打开 MAP") { chooseMap() }
+        addToolbarButton(bar, "打开 BSP") { chooseBsp() }
+        addToolbarButton(bar, "添加 WAD") { chooseWads() }
+        addToolbarButton(bar, "二维视图适配") {
             topView.setWireframe(nativeWireframeCache)
             frontView.setWireframe(nativeWireframeCache)
             sideView.setWireframe(nativeWireframeCache)
         }
-        addToolbarButton(bar, "Add Brush") { createBrush() }
-        addToolbarButton(bar, "Add Entity") { createEntityDialog() }
-        addToolbarButton(bar, "Entities") { showEntityList() }
-        addToolbarButton(bar, "Properties") { editSelectedProperty() }
-        addToolbarButton(bar, "Delete") { deleteSelection() }
-        addToolbarButton(bar, "Undo") { runHistoryCommand(true) }
-        addToolbarButton(bar, "Redo") { runHistoryCommand(false) }
-        addToolbarButton(bar, "Save MAP") { saveMap() }
-        addToolbarButton(bar, "Transparent: ON") {
+        addToolbarButton(bar, "创建实体块") { createBrush() }
+        addToolbarButton(bar, "创建实体") { createEntityDialog() }
+        addToolbarButton(bar, "实体列表") { showEntityList() }
+        addToolbarButton(bar, "属性") { editSelectedProperty() }
+        addToolbarButton(bar, "删除") { deleteSelection() }
+        addToolbarButton(bar, "撤销") { runHistoryCommand(true) }
+        addToolbarButton(bar, "重做") { runHistoryCommand(false) }
+        addToolbarButton(bar, "保存 MAP") { saveMap() }
+        addToolbarButton(bar, "透明实体：开") {
             showTransparentEntities = !showTransparentEntities
             surface.queueEvent { nativeSetShowTransparentEntities(showTransparentEntities); surface.requestRender() }
-            status.text = if (showTransparentEntities) "Transparent entities visible." else "Transparent entities hidden."
+            status.text = if (showTransparentEntities) "透明实体已显示。" else "透明实体已隐藏。"
         }
         val hint = TextView(this).apply {
-            text = "MAP / WAD Workspace"
+            text = "MAP / WAD 工作区"
             setTextColor(Color.rgb(190, 196, 205))
             textSize = 11f
         }
@@ -552,7 +574,7 @@ class MainActivity : Activity() {
         }
         strip.addView(toggle, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(4) })
         toolButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val tools = listOf("SEL", "CAM", "ENT", "BRH", "TEX")
+        val tools = listOf("选择", "相机", "实体", "实体块", "贴图")
         tools.forEachIndexed { index, label ->
             val button = TextView(this).apply {
                 text = label
@@ -593,13 +615,13 @@ class MainActivity : Activity() {
             hint = "size centerX centerY centerZ"
             inputType = InputType.TYPE_CLASS_TEXT
         }
-        AlertDialog.Builder(this).setTitle("Create solid brush")
-            .setMessage("Enter edge length and center coordinates: size X Y Z")
-            .setView(input).setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
+        AlertDialog.Builder(this).setTitle("创建实体块")
+            .setMessage("输入边长和中心坐标：边长 X Y Z")
+            .setView(input).setNegativeButton("取消", null)
+            .setPositiveButton("创建") { _, _ ->
                 val values = input.text.toString().trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
                 if (values.size != 4 || values[0] < 8f || values[0] > 8192f) {
-                    showMessage("Enter four numbers; size must be between 8 and 8192.")
+                    showMessage("请输入四个数字；边长必须在 8 到 8192 之间。")
                     return@setPositiveButton
                 }
                 surface.queueEvent {
@@ -607,7 +629,7 @@ class MainActivity : Activity() {
                     if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
-                        runOnUiThread { setMapWireframe(wireframe); status.text = "Created ${values[0]}-unit solid brush." }
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "已创建边长为 ${values[0]} 的实体块。" }
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
@@ -615,21 +637,21 @@ class MainActivity : Activity() {
 
     private fun createEntityDialog() {
         val classnameInput = EditText(this).apply { setText("info_player_start"); inputType = InputType.TYPE_CLASS_TEXT }
-        val originInput = EditText(this).apply { setText("0 0 0"); hint = "origin X Y Z" }
+        val originInput = EditText(this).apply { setText("0 0 0"); hint = "原点 X Y Z" }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(classnameInput)
             addView(originInput)
         }
-        AlertDialog.Builder(this).setTitle("Create point entity")
-            .setMessage("GoldSrc classname and world origin")
-            .setView(panel).setNegativeButton("Cancel", null)
-            .setPositiveButton("Create") { _, _ ->
+        AlertDialog.Builder(this).setTitle("创建点实体")
+            .setMessage("GoldSrc 实体类名和世界坐标")
+            .setView(panel).setNegativeButton("取消", null)
+            .setPositiveButton("创建") { _, _ ->
                 val classname = classnameInput.text.toString().trim()
                 val origin = originInput.text.toString().trim().split(Regex("\\s+")).mapNotNull { it.toFloatOrNull() }
                 if (classname.isEmpty() || origin.size != 3) {
-                    showMessage("Enter a classname and three numeric origin coordinates.")
+                    showMessage("请输入实体类名和三个数字形式的原点坐标。")
                     return@setPositiveButton
                 }
                 surface.queueEvent {
@@ -637,7 +659,7 @@ class MainActivity : Activity() {
                     if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
-                        runOnUiThread { setMapWireframe(wireframe); status.text = "Created entity: $classname" }
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "已创建实体：$classname" }
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
@@ -649,9 +671,9 @@ class MainActivity : Activity() {
             val raw = nativeGetEntityList().orEmpty()
             val rows = raw.lines().filter { it.isNotBlank() }
             runOnUiThread {
-                if (rows.isEmpty()) { showMessage("No MAP entities are available. Open a MAP file first."); return@runOnUiThread }
+                if (rows.isEmpty()) { showMessage("当前没有可用的 MAP 实体，请先打开 MAP 文件。"); return@runOnUiThread }
                 AlertDialog.Builder(this)
-                    .setTitle("Entities")
+                    .setTitle("实体列表")
                     .setItems(rows.toTypedArray()) { _, which ->
                         surface.queueEvent {
                             val error = nativeSelectEntity(which)
@@ -660,11 +682,11 @@ class MainActivity : Activity() {
                                 topView.setSelectedWireframe(outline)
                                 frontView.setSelectedWireframe(outline)
                                 sideView.setSelectedWireframe(outline)
-                                if (error == null) status.text = "Selected entity $which"
+                                if (error == null) status.text = "已选择实体 $which"
                                 else showMessage(error)
                             }
                         }
-                    }.setNegativeButton("Close", null).show()
+                    }.setNegativeButton("关闭", null).show()
             }
         }
     }
@@ -678,7 +700,7 @@ class MainActivity : Activity() {
                 val wireframe = nativeGetWireframe()
                 runOnUiThread {
                     setMapWireframe(wireframe)
-                    status.text = if (undo) "Undo completed." else "Redo completed."
+                    status.text = if (undo) "已撤销。" else "已重做。"
                 }
             } else runOnUiThread { showMessage(error) }
         }
@@ -686,42 +708,42 @@ class MainActivity : Activity() {
 
     private fun deleteSelection() {
         AlertDialog.Builder(this)
-            .setTitle("Delete selected object?")
-            .setMessage("The selected brush or entity will be removed from the MAP.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
+            .setTitle("删除所选对象？")
+            .setMessage("所选实体块或实体将从 MAP 中移除。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
                 surface.queueEvent {
                     val error = nativeDeleteSelection()
                     if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
-                        runOnUiThread { setMapWireframe(wireframe); status.text = "Selected object deleted." }
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "已删除所选对象。" }
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
     }
 
     private fun editSelectedProperty() {
-        val keyInput = EditText(this).apply { hint = "Property key, e.g. targetname" }
-        val valueInput = EditText(this).apply { hint = "Property value" }
+        val keyInput = EditText(this).apply { hint = "属性名称，例如 targetname" }
+        val valueInput = EditText(this).apply { hint = "属性值" }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(keyInput)
             addView(valueInput)
         }
-        AlertDialog.Builder(this).setTitle("Edit selected entity property").setView(panel)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Apply") { _, _ ->
+        AlertDialog.Builder(this).setTitle("编辑所选实体属性").setView(panel)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("应用") { _, _ ->
                 val key = keyInput.text.toString().trim()
                 val value = valueInput.text.toString()
-                if (key.isEmpty()) { showMessage("Property key cannot be empty."); return@setPositiveButton }
+                if (key.isEmpty()) { showMessage("属性名称不能为空。"); return@setPositiveButton }
                 surface.queueEvent {
                     val error = nativeSetSelectedEntityProperty(key, value)
                     if (error == null) surface.requestRender()
                     if (error == null) {
                         val wireframe = nativeGetWireframe()
-                        runOnUiThread { setMapWireframe(wireframe); status.text = "Updated entity property: $key" }
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "已更新实体属性：$key" }
                     } else runOnUiThread { showMessage(error) }
                 }
             }.show()
@@ -732,7 +754,7 @@ class MainActivity : Activity() {
             val text = nativeSerializeMap()
             runOnUiThread {
                 if (text == null || text.startsWith("ERROR:")) {
-                    showMessage(text?.removePrefix("ERROR:") ?: "Unable to serialize MAP.")
+                    showMessage(text?.removePrefix("ERROR:") ?: "无法序列化 MAP 文件。")
                 } else {
                     pendingSaveText = text
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -770,11 +792,11 @@ class MainActivity : Activity() {
                 frontView.setSelectedWireframe(outline)
                 sideView.setSelectedWireframe(outline)
                 if (selected < 0L) {
-                    status.text = "No brush at cursor"
+                    status.text = "光标位置没有实体块"
                 } else {
                     val entity = (selected ushr 32).toUInt()
                     val brush = selected.toUInt()
-                    status.text = "Selected brush  |  Entity $entity  |  Brush $brush  |  Tap another 2D view to change selection"
+                    status.text = "已选择实体块  |  实体 $entity  |  实体块 $brush  |  点击其他二维视图可切换选择"
                 }
             }
         }
@@ -818,7 +840,7 @@ class MainActivity : Activity() {
                 contentResolver.openOutputStream(uri, "w")?.use { stream -> stream.write(text.toByteArray(Charsets.UTF_8)) }
                     ?: throw IllegalStateException("Cannot write selected MAP destination")
                 pendingSaveText = null
-                status.text = "MAP saved successfully."
+                status.text = "MAP 文件已保存。"
             } else if (requestCode == requestWad) {
                 val selected = ArrayList<Uri>()
                 data.clipData?.let { clip ->
@@ -829,30 +851,23 @@ class MainActivity : Activity() {
                         wadFiles.add(stream.readBytes())
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
-                status.text = "Loaded ${wadFiles.size} WAD archive(s)."
+                status.text = "已加载 ${wadFiles.size} 个 WAD 贴图包。"
+                loadedWadSnapshot = wadFiles.toTypedArray()
+                val currentBsp = loadedBspBytes
+                if (currentBsp != null) loadBspIntoRenderer(currentBsp, loadedWadSnapshot)
             } else if (requestCode == requestBsp) {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Cannot read selected BSP")
-                status.text = "Decompiling BSP30 surfaces and embedded textures..."
                 loadedBspBytes = bytes
                 loadedMapBytes = null
-                surface.queueEvent {
-                    val error = nativeLoadBsp(bytes)
-                    if (error == null) surface.requestRender()
-                    if (error == null) {
-                        val wireframe = nativeGetWireframe()
-                        runOnUiThread {
-                            setMapWireframe(wireframe)
-                            status.text = "BSP decompiled  |  Embedded textures  |  Polygon geometry in 4 views"
-                        }
-                    } else runOnUiThread { status.text = "BSP decompile failed: $error" }
-                }
+                loadedWadSnapshot = wadFiles.toTypedArray()
+                loadBspIntoRenderer(bytes, loadedWadSnapshot)
             } else if (requestCode == requestMap) {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Cannot read selected MAP")
-                status.text = "Loading MAP and rebuilding all four views..."
+                status.text = "正在加载 MAP 并更新四个视图……"
                 val wadArray = wadFiles.toTypedArray()
                 loadedMapBytes = bytes
                 loadedBspBytes = null
@@ -864,9 +879,9 @@ class MainActivity : Activity() {
                         val wireframe = nativeGetWireframe()
                         runOnUiThread {
                             setMapWireframe(wireframe)
-                            status.text = "MAP loaded  |  ${wadArray.size} WAD archive(s)  |  3 orthographic views + 3D"
+                            status.text = "MAP 已加载  |  WAD 贴图包：${wadArray.size} 个  |  三个正交视图 + 三维视图"
                         }
-                    } else runOnUiThread { status.text = "Load failed: $error" }
+                    } else runOnUiThread { status.text = "加载失败：${localizeMessage(error)}" }
                 }
             }
         } catch (error: Exception) {
@@ -874,8 +889,46 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadBspIntoRenderer(bytes: ByteArray, wadArray: Array<ByteArray>) {
+        status.text = "正在解析 BSP，并加载内置与外部 WAD 贴图……"
+        surface.queueEvent {
+            val error = nativeLoadBsp(bytes, wadArray)
+            if (error == null) surface.requestRender()
+            if (error == null) {
+                val wireframe = nativeGetWireframe()
+                runOnUiThread {
+                    setMapWireframe(wireframe)
+                    status.text = "BSP 已加载  |  外部 WAD：${wadArray.size} 个  |  四视图已更新"
+                }
+            } else runOnUiThread { status.text = "BSP 加载失败：${localizeMessage(error)}" }
+        }
+    }
+
+    private fun localizeMessage(message: String): String {
+        val translations = listOf(
+            "BSP file is empty or could not be read" to "BSP 文件为空或无法读取",
+            "Only GoldSrc BSP30 files can be decompiled." to "仅支持 GoldSrc BSP30 格式",
+            "BSP contains no models." to "BSP 文件不包含模型",
+            "BSP contains no renderable polygon surfaces." to "BSP 中没有可渲染的多边形表面",
+            "OpenGL viewport is not initialized" to "OpenGL 视图尚未初始化",
+            "BSP imports are read-only." to "BSP 导入内容为只读",
+            "Open a MAP file first. BSP imports are read-only." to "请先打开 MAP 文件；BSP 导入内容为只读",
+            "Nothing is selected." to "当前没有选中对象",
+            "Property key and value are required." to "属性名称和值不能为空",
+            "Could not read property." to "无法读取属性",
+            "Could not read entity classname." to "无法读取实体类名",
+            "Entity classname is empty." to "实体类名不能为空",
+            "Invalid entity classname or origin." to "实体类名或坐标无效",
+            "Nothing to undo." to "没有可撤销的操作",
+            "Nothing to redo." to "没有可重做的操作"
+        )
+        var result = message
+        for ((english, chinese) in translations) result = result.replace(english, chinese)
+        return result
+    }
+
     private fun showMessage(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, localizeMessage(message), Toast.LENGTH_LONG).show()
     }
 
     override fun onPause() {
