@@ -143,7 +143,7 @@ private class Grid2DView(
     }
 
     fun setSelectedVertices(data: FloatArray) {
-        selectedVertices = if (data.size == 12) data else FloatArray(0)
+        selectedVertices = if (data.size >= 9 && data.size % 3 == 0) data else FloatArray(0)
         invalidate()
     }
 
@@ -169,11 +169,11 @@ private class Grid2DView(
     }
 
     private fun insideSelectedBrush(x: Float, y: Float): Boolean {
-        if (selectedVertices.size != 12) return false
+        if (selectedVertices.size < 9 || selectedVertices.size % 3 != 0) return false
         var inside = false
-        val points = (0 until 4).map { vertexScreen(it) }
-        var j = 3
-        for (i in 0 until 4) {
+        val points = (0 until selectedVertices.size / 3).map { vertexScreen(it) }
+        var j = points.lastIndex
+        for (i in points.indices) {
             val a = points[i]
             val b = points[j]
             if (((a.second > y) != (b.second > y)) &&
@@ -273,8 +273,8 @@ private class Grid2DView(
         canvas.scale(zoom, zoom)
         canvas.drawPath(geometryPath, geometryPaint)
         if (!selectedPath.isEmpty) canvas.drawPath(selectedPath, selectedPaint)
-        if (selectedVertices.size == 12) {
-            for (i in 0 until 4) {
+        if (selectedVertices.size >= 9 && selectedVertices.size % 3 == 0) {
+            for (i in 0 until selectedVertices.size / 3) {
                 val h = selectedVertices[i * 3 + horizontalAxis]
                 val v = selectedVertices[i * 3 + verticalAxis]
                 val radius = 6f / zoom.coerceAtLeast(0.08f)
