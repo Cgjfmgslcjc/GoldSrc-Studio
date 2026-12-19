@@ -566,6 +566,46 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrushFromDrag(JNIEnv* env, jobje
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject, jint view,
+                                                             jfloat delta_h, jfloat delta_v) {
+    if (!g_map_editable)
+        return env->NewStringUTF("BSP 导入内容为只读，不能移动实体块。");
+    if (view < 0 || view > 2 || !std::isfinite(delta_h) || !std::isfinite(delta_v))
+        return env->NewStringUTF("移动距离无效。");
+    if (g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewStringUTF("Nothing is selected.");
+
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+    if (view == 0) { dx = delta_h; dy = delta_v; }
+    else if (view == 1) { dx = delta_h; dz = delta_v; }
+    else { dy = delta_h; dz = delta_v; }
+
+    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    push_undo_state();
+    for (auto& face : brush.faces) {
+        for (auto& point : face.points) {
+            point.x += dx;
+            point.y += dy;
+            point.z += dz;
+        }
+    }
+
+    const std::size_t entity_index = g_selected_entity;
+    const std::size_t brush_index = g_selected_brush;
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+
+    if (entity_index < g_document.entities.size() &&
+        brush_index < g_document.entities[entity_index].brushes.size()) {
+        g_selected_entity = entity_index;
+        g_selected_brush = brush_index;
+        build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    }
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstring classname,jfloat x,jfloat y,jfloat z) {
     if(!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
     if(!classname) return env->NewStringUTF("Entity classname is empty.");
