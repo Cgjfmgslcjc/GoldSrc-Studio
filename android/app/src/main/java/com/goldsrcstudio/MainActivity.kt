@@ -1,6 +1,7 @@
 package com.goldsrcstudio
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Canvas
@@ -16,7 +17,9 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -225,6 +228,9 @@ class MainActivity : Activity() {
     private val requestMap = 1001
     private val requestWad = 1002
     private val requestBsp = 1003
+    private val requestSave = 1004
+    private var pendingSaveText: String? = null
+    private lateinit var cameraScaleDetector: ScaleGestureDetector
 
     external fun nativeInitialize(): String?
     external fun nativeResize(width: Int, height: Int)
@@ -232,6 +238,11 @@ class MainActivity : Activity() {
     external fun nativeRotate(dx: Float, dy: Float)
     external fun nativeLoadMap(mapBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeLoadBsp(bspBytes: ByteArray): String?
+    external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
+    external fun nativeCreateEntity(classname: String, x: Float, y: Float, z: Float): String?
+    external fun nativeSetSelectedEntityProperty(key: String, value: String): String?
+    external fun nativeSerializeMap(): String?
+    external fun nativeZoom(factor: Float)
     external fun nativeGetWireframe(): FloatArray
     external fun nativePickOrthographic(view: Int, worldH: Float, worldV: Float): Long
     external fun nativeGetSelectedWireframe(): FloatArray
@@ -263,18 +274,29 @@ class MainActivity : Activity() {
         topView = Grid2DView(this, 0, 1, "X", "Y") { h, v -> pickBrush(0, h, v) }
         frontView = Grid2DView(this, 0, 2, "X", "Z") { h, v -> pickBrush(1, h, v) }
         sideView = Grid2DView(this, 1, 2, "Y", "Z") { h, v -> pickBrush(2, h, v) }
+        cameraScaleDetector = ScaleGestureDetector(this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val factor = detector.scaleFactor
+                    surface.queueEvent { nativeZoom(factor) }
+                    return true
+                }
+            })
         surface = object : GLSurfaceView(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
+                cameraScaleDetector.onTouchEvent(event)
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         previousX = event.x; previousY = event.y
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val dx = event.x - previousX
-                        val dy = event.y - previousY
+                        if (!cameraScaleDetector.isInProgress && event.pointerCount == 1) {
+                            val dx = event.x - previousX
+                            val dy = event.y - previousY
+                            queueEvent { nativeRotate(dx, dy) }
+                        }
                         previousX = event.x; previousY = event.y
-                        queueEvent { nativeRotate(dx, dy) }
                         return true
                     }
                 }
@@ -355,6 +377,10 @@ class MainActivity : Activity() {
             frontView.setWireframe(nativeWireframeCache)
             sideView.setWireframe(nativeWireframeCache)
         }
+        addToolbarButton(bar, "Add Brush") { createBrush() }
+        addToolbarButton(bar, "Add Entity") { createEntityDialog() }
+        addToolbarButton(bar, "Properties") { editSelectedProperty() }
+        addToolbarButton(bar, "Save MAP") { saveMap() }
         val spacer = View(this)
         bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
         val hint = TextView(this).apply {
@@ -424,6 +450,82 @@ class MainActivity : Activity() {
         return frame
     }
 
+
+    private fun createBrush() {
+        surface.queueEvent {
+            val error = nativeCreateBrush(0f, 0f, 0f, 128f)
+            if (error == null) {
+                val wireframe = nativeGetWireframe()
+                runOnUiThread { setMapWireframe(wireframe); status.text = "Created 128-unit solid brush in worldspawn." }
+            } else runOnUiThread { showMessage(error) }
+        }
+    }
+
+    private fun createEntityDialog() {
+        val input = EditText(this).apply {
+            setText("info_player_start")
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this).setTitle("Create point entity").setMessage("GoldSrc entity classname")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val classname = input.text.toString().trim()
+                if (classname.isEmpty()) { showMessage("Entity classname cannot be empty."); return@setPositiveButton }
+                surface.queueEvent {
+                    val error = nativeCreateEntity(classname, 0f, 0f, 0f)
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "Created entity: $classname" }
+                    } else runOnUiThread { showMessage(error) }
+                }
+            }.show()
+    }
+
+    private fun editSelectedProperty() {
+        val keyInput = EditText(this).apply { hint = "Property key, e.g. targetname" }
+        val valueInput = EditText(this).apply { hint = "Property value" }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(keyInput)
+            addView(valueInput)
+        }
+        AlertDialog.Builder(this).setTitle("Edit selected entity property").setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply") { _, _ ->
+                val key = keyInput.text.toString().trim()
+                val value = valueInput.text.toString()
+                if (key.isEmpty()) { showMessage("Property key cannot be empty."); return@setPositiveButton }
+                surface.queueEvent {
+                    val error = nativeSetSelectedEntityProperty(key, value)
+                    if (error == null) {
+                        val wireframe = nativeGetWireframe()
+                        runOnUiThread { setMapWireframe(wireframe); status.text = "Updated entity property: $key" }
+                    } else runOnUiThread { showMessage(error) }
+                }
+            }.show()
+    }
+
+    private fun saveMap() {
+        surface.queueEvent {
+            val text = nativeSerializeMap()
+            runOnUiThread {
+                if (text == null || text.startsWith("ERROR:")) {
+                    showMessage(text?.removePrefix("ERROR:") ?: "Unable to serialize MAP.")
+                } else {
+                    pendingSaveText = text
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, "untitled.map")
+                    }
+                    startActivityForResult(intent, requestSave)
+                }
+            }
+        }
+    }
+
     private fun setMapWireframe(data: FloatArray) {
         nativeWireframeCache = data
         topView.setWireframe(data)
@@ -490,7 +592,14 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         try {
-            if (requestCode == requestWad) {
+            if (requestCode == requestSave) {
+                val uri = data.data ?: return
+                val text = pendingSaveText ?: throw IllegalStateException("No serialized MAP data")
+                contentResolver.openOutputStream(uri, "w")?.use { stream -> stream.write(text.toByteArray(Charsets.UTF_8)) }
+                    ?: throw IllegalStateException("Cannot write selected MAP destination")
+                pendingSaveText = null
+                status.text = "MAP saved successfully."
+            } else if (requestCode == requestWad) {
                 val selected = ArrayList<Uri>()
                 data.clipData?.let { clip ->
                     for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
