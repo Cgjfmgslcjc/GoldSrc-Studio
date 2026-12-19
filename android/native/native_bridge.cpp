@@ -26,9 +26,9 @@ namespace {
 std::unique_ptr<goldsrc::android_viewport::GlesViewport> g_viewport;
 goldsrc::renderer::Camera g_camera;
 goldsrc::material::Library g_materials;
-float g_orbit_yaw = 0.0f;
-float g_orbit_pitch = 0.0f;
-bool g_orbit_initialized = false;
+float g_view_yaw = 0.0f;
+float g_view_pitch = 0.0f;
+bool g_view_initialized = false;
 std::vector<float> g_wireframe;
 std::vector<float> g_selected_wireframe;
 goldsrc::renderer::Mesh g_mesh;
@@ -233,7 +233,7 @@ Java_com_goldsrcstudio_MainActivity_nativeLoadMap(JNIEnv* env, jobject, jbyteArr
     const float dz = maximum.z - minimum.z;
     const float radius = std::max(64.0f, std::sqrt(dx*dx + dy*dy + dz*dz) * 0.5f);
     g_camera.target = center;
-    g_orbit_initialized = false;
+    g_view_initialized = false;
     g_camera.position = {center.x + radius * 1.8f,
                          center.y - radius * 1.8f,
                          center.z + radius * 1.35f};
@@ -379,22 +379,34 @@ Java_com_goldsrcstudio_MainActivity_nativeDraw(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeRotate(JNIEnv*, jobject, jfloat dx, jfloat dy) {
     const auto offset = goldsrc::renderer::Vec3{
-        g_camera.position.x - g_camera.target.x,
-        g_camera.position.y - g_camera.target.y,
-        g_camera.position.z - g_camera.target.z
+        g_camera.target.x - g_camera.position.x,
+        g_camera.target.y - g_camera.position.y,
+        g_camera.target.z - g_camera.position.z
     };
-    const float radius = std::max(20.0f, std::sqrt(offset.x*offset.x + offset.y*offset.y + offset.z*offset.z));
-    if (!g_orbit_initialized) {
-        g_orbit_yaw = std::atan2(offset.y, offset.x);
-        g_orbit_pitch = std::asin(std::max(-1.0f, std::min(1.0f, offset.z / radius)));
-        g_orbit_initialized = true;
+    const float look_distance = std::max(8.0f,
+        std::sqrt(offset.x*offset.x + offset.y*offset.y + offset.z*offset.z));
+    if (!g_view_initialized) {
+        g_view_yaw = std::atan2(offset.y, offset.x);
+        g_view_pitch = std::asin(std::max(-1.0f, std::min(1.0f, offset.z / look_distance)));
+        g_view_initialized = true;
     }
-    g_orbit_yaw += dx * 0.006f;
-    g_orbit_pitch = std::max(-1.35f,std::min(1.35f,g_orbit_pitch + dy * 0.006f));
-    const float horizontal = radius * std::cos(g_orbit_pitch);
-    g_camera.position = {g_camera.target.x + horizontal*std::cos(g_orbit_yaw),
-                         g_camera.target.y + horizontal*std::sin(g_orbit_yaw),
-                         g_camera.target.z + radius*std::sin(g_orbit_pitch)};
+
+    // First-person style look: the camera stays in place and only its forward
+    // direction changes. Positive horizontal drag looks right; vertical drag
+    // looks up/down without orbiting around the map origin.
+    g_view_yaw += dx * 0.005f;
+    g_view_pitch = std::max(-1.48f, std::min(1.48f, g_view_pitch - dy * 0.005f));
+    const float horizontal = std::cos(g_view_pitch);
+    const goldsrc::renderer::Vec3 forward{
+        horizontal * std::cos(g_view_yaw),
+        horizontal * std::sin(g_view_yaw),
+        std::sin(g_view_pitch)
+    };
+    g_camera.target = {
+        g_camera.position.x + forward.x * look_distance,
+        g_camera.position.y + forward.y * look_distance,
+        g_camera.position.z + forward.z * look_distance
+    };
     g_camera.up = {0,0,1};
 }
 
@@ -513,17 +525,20 @@ Java_com_goldsrcstudio_MainActivity_nativeSerializeMap(JNIEnv* env,jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeZoom(JNIEnv*,jobject,jfloat factor) {
     if(!std::isfinite(factor)||factor<=0) return;
-    auto dx=g_camera.position.x-g_camera.target.x;
-    auto dy=g_camera.position.y-g_camera.target.y;
-    auto dz=g_camera.position.z-g_camera.target.z;
-    float radius=std::sqrt(dx*dx+dy*dy+dz*dz);
-    radius=std::max(8.0f,std::min(65536.0f,radius/factor));
-    const float old=std::sqrt(dx*dx+dy*dy+dz*dz);
-    if(old<1e-4f) return;
-    const float scale=radius/old;
-    g_camera.position={g_camera.target.x+dx*scale,g_camera.target.y+dy*scale,g_camera.target.z+dz*scale};
-    g_camera.near_clip=std::max(.05f,radius/2000.0f);
-    g_camera.far_clip=std::max(8192.0f,radius*16.0f);
+    const float dx=g_camera.target.x-g_camera.position.x;
+    const float dy=g_camera.target.y-g_camera.position.y;
+    const float dz=g_camera.target.z-g_camera.position.z;
+    const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+    if(distance<1e-4f) return;
+
+    // Pinch-in advances along the current view direction; pinch-out backs up.
+    const float next_distance=std::max(8.0f,std::min(65536.0f,distance/factor));
+    const float travel=distance-next_distance;
+    g_camera.position.x += (dx/distance)*travel;
+    g_camera.position.y += (dy/distance)*travel;
+    g_camera.position.z += (dz/distance)*travel;
+    g_camera.near_clip=std::max(.05f,next_distance/2000.0f);
+    g_camera.far_clip=std::max(8192.0f,next_distance*16.0f);
 }
 
 extern "C" JNIEXPORT void JNICALL
