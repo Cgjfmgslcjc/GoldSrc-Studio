@@ -594,8 +594,10 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
 
     const std::size_t entity_index = g_selected_entity;
     const std::size_t brush_index = g_selected_brush;
+    const auto camera_before_move = g_camera;
     std::string error;
     if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_camera = camera_before_move;
 
     if (entity_index < g_document.entities.size() &&
         brush_index < g_document.entities[entity_index].brushes.size()) {
