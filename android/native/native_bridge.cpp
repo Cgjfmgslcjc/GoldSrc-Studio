@@ -567,7 +567,8 @@ Java_com_goldsrcstudio_MainActivity_nativeCreateBrushFromDrag(JNIEnv* env, jobje
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject, jint view,
-                                                             jfloat delta_h, jfloat delta_v) {
+                                                             jfloat delta_h, jfloat delta_v,
+                                                             jboolean begin_move) {
     if (!g_map_editable)
         return env->NewStringUTF("BSP 导入内容为只读，不能移动实体块。");
     if (view < 0 || view > 2 || !std::isfinite(delta_h) || !std::isfinite(delta_v))
@@ -582,7 +583,7 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
     else { dy = delta_h; dz = delta_v; }
 
     auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
-    push_undo_state();
+    if (begin_move == JNI_TRUE) push_undo_state();
     for (auto& face : brush.faces) {
         for (auto& point : face.points) {
             point.x += dx;
