@@ -565,13 +565,14 @@ Java_com_goldsrcstudio_MainActivity_nativeGetSelectedBrushVertices(JNIEnv* env, 
                 projected[key] = {{p.x, p.y, p.z}, depth};
         }
     }
-    if (projected.size() != 4) return env->NewFloatArray(0);
+    if (projected.size() < 3) return env->NewFloatArray(0);
     float center_h = 0.0f, center_v = 0.0f;
     for (const auto& item : projected) {
         center_h += view == 2 ? item.second.point.y : item.second.point.x;
         center_v += view == 0 ? item.second.point.y : item.second.point.z;
     }
-    center_h *= 0.25f; center_v *= 0.25f;
+    center_h /= static_cast<float>(projected.size());
+    center_v /= static_cast<float>(projected.size());
     std::vector<Candidate> corners;
     for (const auto& item : projected) corners.push_back(item.second);
     std::sort(corners.begin(), corners.end(), [&](const Candidate& a, const Candidate& b) {
@@ -581,14 +582,16 @@ Java_com_goldsrcstudio_MainActivity_nativeGetSelectedBrushVertices(JNIEnv* env, 
         const float bv = (view == 0 ? b.point.y : b.point.z) - center_v;
         return std::atan2(av, ah) < std::atan2(bv, bh);
     });
-    jfloat values[12];
-    for (int i = 0; i < 4; ++i) {
-        values[i * 3] = corners[i].point.x;
-        values[i * 3 + 1] = corners[i].point.y;
-        values[i * 3 + 2] = corners[i].point.z;
+    std::vector<jfloat> values;
+    values.reserve(corners.size() * 3);
+    for (const auto& corner : corners) {
+        values.push_back(corner.point.x);
+        values.push_back(corner.point.y);
+        values.push_back(corner.point.z);
     }
-    jfloatArray result = env->NewFloatArray(12);
-    if (result) env->SetFloatArrayRegion(result, 0, 12, values);
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty())
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
     return result;
 }
 
@@ -603,41 +606,85 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     if (g_selected_entity >= g_document.entities.size() ||
         g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
         return env->NewStringUTF("请先选择一个实体块。");
+
     goldsrc::map::Vec3 delta{};
     if (view == 0) { delta.x = delta_h; delta.y = delta_v; }
     else if (view == 1) { delta.x = delta_h; delta.z = delta_v; }
     else { delta.y = delta_h; delta.z = delta_v; }
     if (std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z) < 1e-6f)
         return nullptr;
+
     auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    goldsrc::geometry::BrushMesh topology;
+    goldsrc::geometry::Error geometry_error;
+    if (!goldsrc::geometry::build_convex_brush(brush, topology, &geometry_error))
+        return env->NewStringUTF(geometry_error.message.c_str());
+
+    std::size_t target_index = topology.vertices.size();
+    float best_distance = 0.05f * 0.05f;
     const goldsrc::map::Vec3 target{vertex_x, vertex_y, vertex_z};
-    if (begin_move == JNI_TRUE) push_undo_state();
-    std::size_t moved_planes = 0;
-    for (auto& face : brush.faces) {
-        const auto& a = face.points[0];
-        const auto& b = face.points[1];
-        const auto& c = face.points[2];
-        const float ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z;
-        const float vx = c.x-a.x, vy = c.y-a.y, vz = c.z-a.z;
-        goldsrc::map::Vec3 n{uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx};
-        const float length = std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
-        if (length < 1e-5f) continue;
-        n.x/=length; n.y/=length; n.z/=length;
-        const float distance = (target.x-a.x)*n.x + (target.y-a.y)*n.y + (target.z-a.z)*n.z;
-        if (std::fabs(distance) > 0.05f) continue;
-        const float amount = delta.x*n.x + delta.y*n.y + delta.z*n.z;
-        if (std::fabs(amount) < 1e-7f) continue;
-        for (auto& p : face.points) {
-            p.x += n.x*amount; p.y += n.y*amount; p.z += n.z*amount;
-        }
-        ++moved_planes;
+    for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
+        const auto& p = topology.vertices[i];
+        const float dx = p.x-target.x, dy = p.y-target.y, dz = p.z-target.z;
+        const float distance = dx*dx + dy*dy + dz*dz;
+        if (distance <= best_distance) { best_distance = distance; target_index = i; }
     }
-    if (moved_planes < 3)
-        return env->NewStringUTF("无法定位该顶点的三个相邻面；请重新选择实体块后再试。");
-    const auto entity_index = g_selected_entity;
-    const auto brush_index = g_selected_brush;
+    if (target_index == topology.vertices.size())
+        return env->NewStringUTF("无法定位所选顶点，请重新选择实体块。");
+
+    const goldsrc::map::Vec3 moved{
+        target.x + delta.x, target.y + delta.y, target.z + delta.z
+    };
+    const auto original_brush = brush;
+    std::vector<goldsrc::map::Face> rebuilt_faces;
+    rebuilt_faces.reserve(brush.faces.size() + 8);
+    for (std::size_t face_index = 0; face_index < brush.faces.size(); ++face_index) {
+        const auto& source = brush.faces[face_index];
+        if (face_index >= topology.faces.size()) {
+            brush = original_brush;
+            return env->NewStringUTF("实体块拓扑与面数据不一致。");
+        }
+        const auto& polygon = topology.faces[face_index];
+        auto vertex_it = std::find(polygon.indices.begin(), polygon.indices.end(),
+                                   static_cast<std::uint32_t>(target_index));
+        if (vertex_it == polygon.indices.end()) {
+            rebuilt_faces.push_back(source);
+            continue;
+        }
+        const std::size_t count = polygon.indices.size();
+        const std::size_t pivot = static_cast<std::size_t>(vertex_it - polygon.indices.begin());
+        if (count < 3) {
+            brush = original_brush;
+            return env->NewStringUTF("所选顶点相邻表面无效。");
+        }
+        // Split each incident polygon into triangles around the moved corner.
+        // Every other original brush vertex remains an explicit point in the MAP planes.
+        for (std::size_t step = 1; step + 1 < count; ++step) {
+            const std::uint32_t ia = polygon.indices[(pivot + step) % count];
+            const std::uint32_t ib = polygon.indices[(pivot + step + 1) % count];
+            if (ia >= topology.vertices.size() || ib >= topology.vertices.size()) {
+                brush = original_brush;
+                return env->NewStringUTF("实体块顶点索引无效。");
+            }
+            goldsrc::map::Face triangle = source;
+            triangle.points[0] = moved;
+            triangle.points[1] = topology.vertices[ia];
+            triangle.points[2] = topology.vertices[ib];
+            rebuilt_faces.push_back(std::move(triangle));
+        }
+    }
+
+    if (begin_move == JNI_TRUE) push_undo_state();
+    brush.faces = std::move(rebuilt_faces);
+    const std::size_t entity_index = g_selected_entity;
+    const std::size_t brush_index = g_selected_brush;
     std::string error;
-    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    if (!rebuild_edited_map(error)) {
+        g_document.entities[entity_index].brushes[brush_index] = original_brush;
+        std::string ignored;
+        rebuild_edited_map(ignored);
+        return env->NewStringUTF(error.c_str());
+    }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
     build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
