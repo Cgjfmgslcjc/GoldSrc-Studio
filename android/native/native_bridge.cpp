@@ -53,6 +53,7 @@ struct ActiveVertexEdit {
     std::size_t entity = std::numeric_limits<std::size_t>::max();
     std::size_t brush = std::numeric_limits<std::size_t>::max();
     int view = -1;
+    bool undo_recorded = false;
     goldsrc::map::Vec3 endpoints[2]{};
 };
 ActiveVertexEdit g_active_vertex_edit;
@@ -747,10 +748,10 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     if (topology.faces.size() != brush.faces.size())
         return env->NewStringUTF("实体块拓扑与面数据不一致，无法安全调整顶点。");
 
+    if (begin_move == JNI_TRUE) g_active_vertex_edit = {};
     const goldsrc::map::Vec3 target{vertex_x, vertex_y, vertex_z};
     auto projected_h = [&](const goldsrc::map::Vec3& p) { return view == 2 ? p.y : p.x; };
     auto projected_v = [&](const goldsrc::map::Vec3& p) { return view == 0 ? p.y : p.z; };
-    auto depth = [&](const goldsrc::map::Vec3& p) { return view == 0 ? p.z : (view == 1 ? p.y : p.x); };
 
     // Resolve the 2D handle by its projected position. A handle represents
     // the pair of vertices along the orthographic view's depth axis, so the
@@ -817,6 +818,21 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         g_active_vertex_edit = {};
         return env->NewStringUTF("无法确定所选顶点对应的深度边，请重新点选顶点。");
     }
+
+    if (!continuing_edit) {
+        g_active_vertex_edit.active = true;
+        g_active_vertex_edit.entity = g_selected_entity;
+        g_active_vertex_edit.brush = g_selected_brush;
+        g_active_vertex_edit.view = view;
+        g_active_vertex_edit.undo_recorded = false;
+        g_active_vertex_edit.endpoints[0] = topology.vertices[paired_vertices[0]];
+        g_active_vertex_edit.endpoints[1] = topology.vertices[paired_vertices[1]];
+    }
+
+    // Keep a pre-edit snapshot so the first successful drag update becomes
+    // the undo point. Failed intermediate frames must not enter history.
+    std::optional<goldsrc::map::Document> undo_snapshot;
+    if (!g_active_vertex_edit.undo_recorded) undo_snapshot = g_document;
 
     std::vector<goldsrc::map::Vec3> moved_vertices = topology.vertices;
     for (const auto index : paired_vertices) {
@@ -891,7 +907,6 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         face.points[2] = points[ic];
     }
 
-    if (begin_move == JNI_TRUE) push_undo_state();
     const std::size_t entity_index = g_selected_entity;
     const std::size_t brush_index = g_selected_brush;
     std::string error;
@@ -906,6 +921,12 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     }
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
+    if (undo_snapshot.has_value()) {
+        g_undo_stack.push_back(std::move(*undo_snapshot));
+        if (g_undo_stack.size() > 64) g_undo_stack.erase(g_undo_stack.begin());
+        g_redo_stack.clear();
+        g_active_vertex_edit.undo_recorded = true;
+    }
     g_active_vertex_edit.active = true;
     g_active_vertex_edit.entity = entity_index;
     g_active_vertex_edit.brush = brush_index;
