@@ -306,6 +306,9 @@ class MainActivity : Activity() {
     private lateinit var topView: Grid2DView
     private lateinit var frontView: Grid2DView
     private lateinit var sideView: Grid2DView
+    private lateinit var toolPanel: LinearLayout
+    private lateinit var toolButtons: LinearLayout
+    private var toolStripExpanded = true
     private var previousX = 0f
     private var previousY = 0f
     private val wadFiles = ArrayList<ByteArray>()
@@ -358,12 +361,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(3), dp(3), dp(3), dp(3))
         }
-        val leftTools = buildToolStrip()
-        workspace.addView(leftTools, LinearLayout.LayoutParams(dp(46), -1))
-
-        val viewportGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        toolPanel = buildToolStrip()
+        workspace.addView(toolPanel, LinearLayout.LayoutParams(dp(46), -1))
+        val viewportGrid = QuadViewportLayout(this)
 
         topView = Grid2DView(this, 0, 1, "X", "Y") { h, v -> pickBrush(0, h, v) }
         frontView = Grid2DView(this, 0, 2, "X", "Z") { h, v -> pickBrush(1, h, v) }
@@ -427,12 +427,10 @@ class MainActivity : Activity() {
         })
         surface.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
 
-        topRow.addView(createPane("Top (X/Y)", topView), LinearLayout.LayoutParams(0, -1, 1f))
-        topRow.addView(createPane("3D Camera", surface), LinearLayout.LayoutParams(0, -1, 1f))
-        bottomRow.addView(createPane("Front (X/Z)", frontView), LinearLayout.LayoutParams(0, -1, 1f))
-        bottomRow.addView(createPane("Side (Y/Z)", sideView), LinearLayout.LayoutParams(0, -1, 1f))
-        viewportGrid.addView(topRow, LinearLayout.LayoutParams(-1, 0, 1f))
-        viewportGrid.addView(bottomRow, LinearLayout.LayoutParams(-1, 0, 1f))
+        viewportGrid.addView(createPane("Top (X/Y)", topView))
+        viewportGrid.addView(createPane("3D Camera", surface))
+        viewportGrid.addView(createPane("Front (X/Z)", frontView))
+        viewportGrid.addView(createPane("Side (Y/Z)", sideView))
         workspace.addView(viewportGrid, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
