@@ -245,6 +245,8 @@ class MainActivity : Activity() {
     external fun nativeGetEntityList(): String?
     external fun nativeSelectEntity(index: Int): String?
     external fun nativeDeleteSelection(): String?
+    external fun nativeUndo(): String?
+    external fun nativeRedo(): String?
     external fun nativeSerializeMap(): String?
     external fun nativeZoom(factor: Float)
     external fun nativeSetShowTransparentEntities(show: Boolean)
@@ -387,6 +389,8 @@ class MainActivity : Activity() {
         addToolbarButton(bar, "Entities") { showEntityList() }
         addToolbarButton(bar, "Properties") { editSelectedProperty() }
         addToolbarButton(bar, "Delete") { deleteSelection() }
+        addToolbarButton(bar, "Undo") { runHistoryCommand(true) }
+        addToolbarButton(bar, "Redo") { runHistoryCommand(false) }
         addToolbarButton(bar, "Save MAP") { saveMap() }
         addToolbarButton(bar, "Transparent: ON") {
             showTransparentEntities = !showTransparentEntities
@@ -543,6 +547,19 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun runHistoryCommand(undo: Boolean) {
+        surface.queueEvent {
+            val error = if (undo) nativeUndo() else nativeRedo()
+            if (error == null) {
+                val wireframe = nativeGetWireframe()
+                runOnUiThread {
+                    setMapWireframe(wireframe)
+                    status.text = if (undo) "Undo completed." else "Redo completed."
+                }
+            } else runOnUiThread { showMessage(error) }
+        }
+    }
 
     private fun deleteSelection() {
         AlertDialog.Builder(this)
