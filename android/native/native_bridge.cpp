@@ -6,6 +6,7 @@
 #include "goldsrc/material.hpp"
 #include "goldsrc/renderer.hpp"
 #include "goldsrc/viewport.hpp"
+#include "goldsrc/geometry.hpp"
 
 #include <jni.h>
 #include <algorithm>
@@ -485,8 +486,32 @@ Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jin
     else ray = {{max_x + span, world_h, world_v}, {-1,0,0}};
     goldsrc::renderer::PickHit hit;
     goldsrc::renderer::ViewportError error;
-    if (!goldsrc::renderer::pick_mesh(g_mesh, ray, hit, &error) || !hit.hit ||
-        hit.face_index >= g_mesh.faces.size()) {
+    bool picked = false;
+    // Keep the active brush on top while editing overlapping geometry.
+    if (g_selected_entity < g_document.entities.size() &&
+        g_selected_brush < g_document.entities[g_selected_entity].brushes.size()) {
+        auto selected_mesh = g_mesh;
+        selected_mesh.faces.erase(std::remove_if(selected_mesh.faces.begin(), selected_mesh.faces.end(),
+            [](const goldsrc::renderer::RenderFace& face) {
+                return face.entity_index != g_selected_entity || face.brush_index != g_selected_brush;
+            }), selected_mesh.faces.end());
+        picked = !selected_mesh.faces.empty() &&
+                 goldsrc::renderer::pick_mesh(selected_mesh, ray, hit, &error) && hit.hit;
+        if (picked) {
+            // The selected-only mesh keeps the original index buffer and face metadata.
+            const auto selected_face = std::find_if(g_mesh.faces.begin(), g_mesh.faces.end(),
+                [&](const goldsrc::renderer::RenderFace& face) {
+                    return face.entity_index == g_selected_entity && face.brush_index == g_selected_brush &&
+                           face.face_index == selected_mesh.faces[hit.face_index].face_index;
+                });
+            if (selected_face != g_mesh.faces.end())
+                hit.face_index = static_cast<std::size_t>(std::distance(g_mesh.faces.begin(), selected_face));
+            else picked = false;
+        }
+    }
+    if (!picked)
+        picked = goldsrc::renderer::pick_mesh(g_mesh, ray, hit, &error) && hit.hit;
+    if (!picked || !hit.hit || hit.face_index >= g_mesh.faces.size()) {
         g_selected_entity = std::numeric_limits<std::size_t>::max();
         g_selected_brush = std::numeric_limits<std::size_t>::max();
         g_selected_face = std::numeric_limits<std::size_t>::max();
@@ -510,6 +535,111 @@ Java_com_goldsrcstudio_MainActivity_nativeGetSelectedWireframe(JNIEnv* env, jobj
     if (result && count > 0)
         env->SetFloatArrayRegion(result, 0, count, g_selected_wireframe.data());
     return result;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetSelectedBrushVertices(JNIEnv* env, jobject, jint view) {
+    if (view < 0 || view > 2 || g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewFloatArray(0);
+    using ProjectKey = std::pair<std::int64_t, std::int64_t>;
+    struct Candidate { goldsrc::map::Vec3 point; float depth; };
+    std::map<ProjectKey, Candidate> projected;
+    for (const auto& face : g_mesh.faces) {
+        if (face.entity_index != g_selected_entity || face.brush_index != g_selected_brush) continue;
+        const std::uint64_t end = static_cast<std::uint64_t>(face.first_index) + face.index_count;
+        if (face.index_count % 3 != 0 || end > g_mesh.indices.size()) continue;
+        for (std::uint32_t i = 0; i < face.index_count; ++i) {
+            const auto index = g_mesh.indices[face.first_index + i];
+            if (index >= g_mesh.vertices.size()) continue;
+            const auto& p = g_mesh.vertices[index].position;
+            const float h = view == 2 ? p.y : p.x;
+            const float v = view == 0 ? p.y : p.z;
+            const float depth = view == 0 ? p.z : (view == 1 ? p.y : p.x);
+            const ProjectKey key{static_cast<std::int64_t>(std::llround(h * 1000.0f)),
+                                 static_cast<std::int64_t>(std::llround(v * 1000.0f))};
+            auto it = projected.find(key);
+            if (it == projected.end() || depth > it->second.depth)
+                projected[key] = {{p.x, p.y, p.z}, depth};
+        }
+    }
+    if (projected.size() != 4) return env->NewFloatArray(0);
+    float center_h = 0.0f, center_v = 0.0f;
+    for (const auto& item : projected) {
+        center_h += view == 2 ? item.second.point.y : item.second.point.x;
+        center_v += view == 0 ? item.second.point.y : item.second.point.z;
+    }
+    center_h *= 0.25f; center_v *= 0.25f;
+    std::vector<Candidate> corners;
+    for (const auto& item : projected) corners.push_back(item.second);
+    std::sort(corners.begin(), corners.end(), [&](const Candidate& a, const Candidate& b) {
+        const float ah = (view == 2 ? a.point.y : a.point.x) - center_h;
+        const float av = (view == 0 ? a.point.y : a.point.z) - center_v;
+        const float bh = (view == 2 ? b.point.y : b.point.x) - center_h;
+        const float bv = (view == 0 ? b.point.y : b.point.z) - center_v;
+        return std::atan2(av, ah) < std::atan2(bv, bh);
+    });
+    jfloat values[12];
+    for (int i = 0; i < 4; ++i) {
+        values[i * 3] = corners[i].point.x;
+        values[i * 3 + 1] = corners[i].point.y;
+        values[i * 3 + 2] = corners[i].point.z;
+    }
+    jfloatArray result = env->NewFloatArray(12);
+    if (result) env->SetFloatArrayRegion(result, 0, 12, values);
+    return result;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, jobject, jint view,
+        jfloat vertex_x, jfloat vertex_y, jfloat vertex_z, jfloat delta_h, jfloat delta_v,
+        jboolean begin_move) {
+    if (!g_map_editable) return env->NewStringUTF("BSP 导入内容为只读，不能编辑顶点。");
+    if (view < 0 || view > 2 || !std::isfinite(vertex_x) || !std::isfinite(vertex_y) ||
+        !std::isfinite(vertex_z) || !std::isfinite(delta_h) || !std::isfinite(delta_v))
+        return env->NewStringUTF("顶点移动参数无效。");
+    if (g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewStringUTF("请先选择一个实体块。");
+    goldsrc::map::Vec3 delta{};
+    if (view == 0) { delta.x = delta_h; delta.y = delta_v; }
+    else if (view == 1) { delta.x = delta_h; delta.z = delta_v; }
+    else { delta.y = delta_h; delta.z = delta_v; }
+    if (std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z) < 1e-6f)
+        return nullptr;
+    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    const goldsrc::map::Vec3 target{vertex_x, vertex_y, vertex_z};
+    std::size_t moved_planes = 0;
+    for (auto& face : brush.faces) {
+        const auto& a = face.points[0];
+        const auto& b = face.points[1];
+        const auto& c = face.points[2];
+        const float ux = b.x-a.x, uy = b.y-a.y, uz = b.z-a.z;
+        const float vx = c.x-a.x, vy = c.y-a.y, vz = c.z-a.z;
+        goldsrc::map::Vec3 n{uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx};
+        const float length = std::sqrt(n.x*n.x+n.y*n.y+n.z*n.z);
+        if (length < 1e-5f) continue;
+        n.x/=length; n.y/=length; n.z/=length;
+        const float distance = (target.x-a.x)*n.x + (target.y-a.y)*n.y + (target.z-a.z)*n.z;
+        if (std::fabs(distance) > 0.05f) continue;
+        const float amount = delta.x*n.x + delta.y*n.y + delta.z*n.z;
+        if (std::fabs(amount) < 1e-7f) continue;
+        for (auto& p : face.points) {
+            p.x += n.x*amount; p.y += n.y*amount; p.z += n.z*amount;
+        }
+        ++moved_planes;
+    }
+    if (moved_planes < 3)
+        return env->NewStringUTF("无法定位该顶点的三个相邻面；请重新选择实体块后再试。");
+    const auto entity_index = g_selected_entity;
+    const auto brush_index = g_selected_brush;
+    if (begin_move == JNI_TRUE) push_undo_state();
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_selected_entity = entity_index;
+    g_selected_brush = brush_index;
+    build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    return nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
