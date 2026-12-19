@@ -814,7 +814,7 @@ class MainActivity : Activity() {
         addToolbarMenu(menuBar, "编辑", listOf(
             "撤销" to { runHistoryCommand(true) },
             "重做" to { runHistoryCommand(false) },
-            "剪切/复制所选实体块" to { copySelection() },
+            "复制所选实体块" to { copySelection() },
             "粘贴实体块" to { pasteSelection() },
             "重复所选实体块" to { duplicateSelection() },
             "删除所选对象" to { deleteSelection() }
