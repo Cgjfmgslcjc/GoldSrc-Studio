@@ -609,6 +609,85 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrush(JNIEnv* env, jobject
 }
 
 extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeScaleSelectedBrush(JNIEnv* env, jobject,
+                                                              jfloat sx, jfloat sy, jfloat sz) {
+    if (!g_map_editable) return env->NewStringUTF("BSP 导入内容为只读，不能缩放实体块。");
+    if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz) ||
+        sx < 0.05f || sy < 0.05f || sz < 0.05f || sx > 20.0f || sy > 20.0f || sz > 20.0f)
+        return env->NewStringUTF("缩放比例必须在 0.05 到 20 之间。");
+    if (g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewStringUTF("请先选择一个实体块。");
+
+    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    if (brush.faces.empty()) return env->NewStringUTF("选中的实体块没有有效面。");
+    goldsrc::map::Vec3 center{};
+    std::size_t point_count = 0;
+    for (const auto& face : brush.faces) for (const auto& point : face.points) {
+        center.x += point.x; center.y += point.y; center.z += point.z; ++point_count;
+    }
+    if (!point_count) return env->NewStringUTF("选中的实体块没有有效顶点。");
+    center.x /= static_cast<float>(point_count);
+    center.y /= static_cast<float>(point_count);
+    center.z /= static_cast<float>(point_count);
+
+    push_undo_state();
+    for (auto& face : brush.faces) for (auto& point : face.points) {
+        point.x = center.x + (point.x - center.x) * sx;
+        point.y = center.y + (point.y - center.y) * sy;
+        point.z = center.z + (point.z - center.z) * sz;
+    }
+    const auto entity_index = g_selected_entity;
+    const auto brush_index = g_selected_brush;
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_selected_entity = entity_index;
+    g_selected_brush = brush_index;
+    build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeRotateSelectedBrush(JNIEnv* env, jobject, jfloat degrees) {
+    if (!g_map_editable) return env->NewStringUTF("BSP 导入内容为只读，不能旋转实体块。");
+    if (!std::isfinite(degrees) || std::fabs(degrees) > 3600.0f)
+        return env->NewStringUTF("旋转角度无效。");
+    if (g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size())
+        return env->NewStringUTF("请先选择一个实体块。");
+
+    auto& brush = g_document.entities[g_selected_entity].brushes[g_selected_brush];
+    if (brush.faces.empty()) return env->NewStringUTF("选中的实体块没有有效面。");
+    goldsrc::map::Vec3 center{};
+    std::size_t point_count = 0;
+    for (const auto& face : brush.faces) for (const auto& point : face.points) {
+        center.x += point.x; center.y += point.y; center.z += point.z; ++point_count;
+    }
+    if (!point_count) return env->NewStringUTF("选中的实体块没有有效顶点。");
+    center.x /= static_cast<float>(point_count);
+    center.y /= static_cast<float>(point_count);
+    center.z /= static_cast<float>(point_count);
+
+    const float radians = degrees * 0.01745329251994329577f;
+    const float cs = std::cos(radians), sn = std::sin(radians);
+    push_undo_state();
+    for (auto& face : brush.faces) for (auto& point : face.points) {
+        const float x = point.x - center.x;
+        const float y = point.y - center.y;
+        point.x = center.x + x * cs - y * sn;
+        point.y = center.y + x * sn + y * cs;
+    }
+    const auto entity_index = g_selected_entity;
+    const auto brush_index = g_selected_brush;
+    std::string error;
+    if (!rebuild_edited_map(error)) return env->NewStringUTF(error.c_str());
+    g_selected_entity = entity_index;
+    g_selected_brush = brush_index;
+    build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeCreateEntity(JNIEnv* env,jobject,jstring classname,jfloat x,jfloat y,jfloat z) {
     if(!g_map_editable) return env->NewStringUTF("Open a MAP file first. BSP imports are read-only.");
     if(!classname) return env->NewStringUTF("Entity classname is empty.");
