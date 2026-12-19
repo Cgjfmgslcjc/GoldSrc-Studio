@@ -1,84 +1,84 @@
 # GoldSrc Studio
 
-An Android-first editor for GoldSrc maps and models.
+一款以 Android 为主要平台的 GoldSrc 地图与模型编辑器。
 
-GoldSrc Studio is intended to combine the capabilities of classic GoldSrc creation tools such as Valve Hammer Editor and MilkShape 3D in a touch-friendly application. It will also support inspecting and editing existing BSP maps.
+GoldSrc Studio 旨在将 Valve Hammer Editor、MilkShape 3D 等经典 GoldSrc 创作工具的能力整合到适合触屏操作的应用中，同时支持检查和编辑现有 BSP 地图。
 
-## Project goals
+## 项目目标
 
-- Android-first interface designed for touch, with keyboard and mouse support.
-- GoldSrc BSP inspection and editing, including safe preservation of data that is not intentionally changed.
-- MAP map creation and editing, with a compatible map compilation pipeline.
-- GoldSrc model workflows: MDL inspection, SMD import/export, QC-based compilation, mesh, UV, skeleton and animation editing.
-- Shared asset browser for BSP, WAD, MDL, SPR and project files.
-- Optional Xash3D integration for in-engine preview and testing.
+- 以 Android 为主要平台，提供适合触屏的界面，同时支持键盘和鼠标。
+- 检查与编辑 GoldSrc BSP，并尽可能安全地保留未主动修改的数据。
+- 创建和编辑 MAP 地图，并集成兼容的地图编译流程。
+- 提供 GoldSrc 模型工作流：MDL 检查、SMD 导入/导出、基于 QC 的编译，以及网格、UV、骨骼和动画编辑。
+- 提供统一资源浏览器，支持 BSP、WAD、MDL、SPR 和项目文件。
+- 可选集成 Xash3D，用于引擎内预览和测试。
 
-## Compatibility approach
+## 兼容性方案
 
-GoldSrc BSP is the common map format. Xash3D is treated as a compatible runtime target, not as a separate map format or a required editor dependency. Engine-specific behavior and extensions will be handled as compatibility metadata where needed.
+GoldSrc BSP 是通用地图格式。Xash3D 被视为兼容的运行环境，而不是独立地图格式，也不是编辑器的强制依赖。必要时通过兼容性元数据处理引擎特有行为和扩展。
 
-## Development principles
+## 开发原则
 
-1. Inspect and document the behavior and formats of established tools before implementing equivalents.
-2. Prefer documented formats and compatible open-source toolchains; respect original software licenses.
-3. Keep parsing, editing, serialization, rendering and Android UI as separate layers.
-4. Preserve unknown or untouched BSP data whenever practical.
-5. Validate changes by round-tripping real maps and testing them in GoldSrc-compatible engines.
-6. Build complete workflows rather than disconnected feature demos.
+1. 在实现功能前，先调查并记录成熟工具的行为和文件格式。
+2. 优先采用有文档说明的格式和兼容的开源工具链，并遵守原始软件许可证。
+3. 将解析、编辑、序列化、渲染和 Android UI 分层实现。
+4. 在可行范围内保留未知数据和未修改的 BSP 数据。
+5. 通过真实地图的读写往返测试，以及 GoldSrc 兼容引擎中的实际运行测试验证修改。
+6. 优先完成完整工作流，而不是堆积互不关联的功能演示。
 
-## Planned modules
+## 计划中的模块
 
-- `core/bsp` — BSP versions, lump directory, parsing, validation and serialization.
-- `core/map` — legacy and Valve 220 MAP parsing, brush/face/entity representation and serialization.
-- `core/wad` — WAD3 archive parsing, miptex decoding and indexed palette extraction.
-- `core/model` — MDL parsing and model data structures.
-- `core/smd` — SMD import/export.
-- `core/geometry` — convex Brush plane intersection, vertex reconstruction and outward polygon winding.
-- `core/material` — multiple WAD archive mounts, texture-name resolution and MAP face material binding.
-- `core/renderer` — CPU mesh generation, material resolution, camera matrices, screen rays and picking.
-- `compiler` — map and model compilation adapters.
-- `renderer` — shared 3D viewport and selection/picking.
-- `android` — landscape four-pane editing workspace and touch-oriented Hammer-style UI.
+- `core/bsp` — BSP 版本、Lump 目录、解析、校验和序列化。
+- `core/map` — 旧版与 Valve 220 MAP 解析、实体块/面/实体数据结构和序列化。
+- `core/wad` — WAD3 归档解析、Miptex 解码和索引调色板提取。
+- `core/model` — MDL 解析和模型数据结构。
+- `core/smd` — SMD 导入与导出。
+- `core/geometry` — 凸实体块平面求交、顶点重建和多边形朝向校正。
+- `core/material` — 多个 WAD 归档挂载、纹理名称解析和 MAP 面材质绑定。
+- `core/renderer` — CPU 网格生成、材质解析、相机矩阵、屏幕射线和拾取。
+- `compiler` — 地图与模型编译适配器。
+- `renderer` — 通用 3D 视口和选择/拾取功能。
+- `android` — 横屏四视口编辑工作区和面向触屏的 Hammer 风格界面。
 
-## Source audit
+## 源码调研
 
-The first source-level audit of Hammer/Sledge, Hammertime, MilkShape-compatible Maverick Model 3D, TrenchBroom and studiomdl is recorded in [docs/source-audit.md](docs/source-audit.md). It documents reusable format knowledge, Android porting blockers and license constraints. No desktop editor has been copied into this repository.
+对 Hammer/Sledge、Hammertime、兼容 MilkShape 工作流的 Maverick Model 3D、TrenchBroom 和 studiomdl 的第一轮源码调研记录在 [docs/source-audit.md](docs/source-audit.md) 中，涵盖可复用的格式知识、Android 移植障碍和许可证限制。本仓库没有直接复制任何桌面编辑器。
 
-## Initial milestone
+## 初始里程碑
 
-The BSP30 header/lump parser and entity-lump editing API are present. The MAP core parses and serializes legacy and Valve 220 faces, entities, brush faces, texture projection data and comments. The WAD3 core reads archive directories and decodes embedded miptex base images plus RGB palettes. The MAP and WAD3 modules have synthetic fixture and malformed-input tests. The geometry module reconstructs convex brushes from face planes and normalizes polygon winding. The material library connects MAP face texture names to mounted WAD3 archives; later-loaded WADs override earlier ones. The renderer core generates CPU-side triangle meshes from MAP brushes, resolves WAD materials, converts indexed palettes to RGBA and supports masked-texture transparency. The viewport foundation provides camera matrices, screen-coordinate rays and triangle picking.
+目前已有 BSP30 头部/Lump 解析器和实体 Lump 编辑 API。MAP 核心支持旧版与 Valve 220 格式的解析和序列化，包括实体、实体块面、纹理投影数据和注释。WAD3 核心可以读取归档目录，并解码内嵌 Miptex 基础图像及 RGB 调色板。MAP 和 WAD3 模块包含合成样本与异常输入测试。几何模块可以根据面平面重建凸实体块，并统一多边形绕序。材质库可以将 MAP 面的纹理名称关联到已挂载的 WAD3 归档，后加载的 WAD 优先级更高。渲染器核心可以从 MAP 实体块生成 CPU 三角网格、解析 WAD 材质、将索引调色板转换为 RGBA，并支持遮罩纹理透明度。视口基础模块提供相机矩阵、屏幕坐标射线和三角形拾取。
 
-## Current implementation status (2026-12-19)
+## 当前实现进度（2026-12-19）
 
-### Implemented
+### 已实现
 
-- **MAP workflow:** parse, edit and serialize legacy and Valve 220 MAP files; create, select, move, resize, rotate and vertex-edit brush geometry; save MAP files.
-- **BSP inspection:** parse BSP30 and extract/render map surfaces for read-only inspection. Direct BSP editing and safe BSP serialization are not implemented yet.
-- **WAD3 browser:** read WAD3 archives, decode miptex and palette data, mount multiple WADs, resolve texture overrides and bind materials to brush faces. A dedicated full-screen texture browser supports browsing, previewing and applying a selected texture to a face.
-- **Viewport:** landscape four-pane workspace with Top, Front, Side orthographic views and a textured OpenGL ES 3 3D view. Includes pan/zoom, fit-to-map, orbit, brush selection, 2D box selection, multi-selection and 3D picking.
-- **Editing operations:** brush creation and transforms, vertex adjustment, point-entity creation, entity list and key/value property editing, delete, copy, paste, duplicate, undo and redo.
-- **Android integration:** native C++ core connected to the Android UI through JNI; Android Storage Access Framework is used to select MAP and WAD files.
-- **Top menu UI:** the File, Edit, View and Tools menus use custom anchored dropdown panels rather than Android's native item-list dialogs. The lower shortcut toolbar remains a direct-action toolbar and was not changed as part of this menu update.
+- **MAP 工作流：** 解析、编辑和序列化旧版及 Valve 220 MAP 文件；创建、选择、移动、缩放、旋转和顶点编辑实体块；保存 MAP 文件。
+- **BSP 检查：** 解析 BSP30，并提取和渲染地图表面以供只读检查。目前尚不能直接编辑 BSP，也不能安全地序列化写回修改后的 BSP。
+- **WAD3 浏览器：** 读取 WAD3 归档、解码 Miptex 和调色板、挂载多个 WAD、处理纹理覆盖优先级，并将材质绑定到实体块面。独立的全屏纹理浏览器支持浏览、预览和将选中的纹理应用到面。
+- **视口：** 横屏四视口工作区，包含 Top、Front、Side 三个正交视图和一个带纹理的 OpenGL ES 3D 视图。支持平移、缩放、适配地图、环绕观察、实体块选择、2D 框选、多选和 3D 拾取。
+- **编辑操作：** 创建和变换实体块、调整顶点、创建点实体、实体列表与键值属性编辑、删除、复制、粘贴、重复、撤销和重做。
+- **Android 集成：** 通过 JNI 将原生 C++ 核心连接到 Android UI；通过 Android Storage Access Framework 选择 MAP 和 WAD 文件。
+- **顶部菜单界面：** 「文件」「编辑」「视图」「工具」使用自定义锚定式下拉面板，不再使用 Android 原生列表弹窗。下方快捷工具栏仍保持直接执行操作的形式，本次菜单改动没有修改它。
 
-### Known limitations / not implemented
+### 已知限制 / 尚未实现
 
-- BSP maps are currently inspection-only; editing BSP geometry and writing modified BSP files are not available.
-- Full Hammer parity is not yet achieved. Face Tool and UV editing, clipping, hollow/carve, grouping and VisGroups, FGD-driven entity definitions and typed property editors still need implementation.
-- MAP compilation and a complete in-app compile/run workflow are not yet integrated.
-- Model workflows (MDL editing, SMD import/export, QC compilation, skeleton and animation editing) remain planned.
-- Device-level testing across different Android devices and screen sizes remains necessary.
+- BSP 地图目前仅支持检查和预览；尚不能编辑 BSP 几何，也不能写回修改后的 BSP 文件。
+- 尚未实现完整的 Hammer 功能对等。面编辑工具与 UV 编辑、裁剪、Hollow/Carve、分组与 VisGroups、基于 FGD 的实体定义和类型化属性编辑器仍待开发。
+- 尚未集成 MAP 编译和完整的应用内编译/运行工作流。
+- 模型工作流（MDL 编辑、SMD 导入/导出、QC 编译、骨骼与动画编辑）仍处于计划阶段。
+- 仍需在不同 Android 设备和屏幕尺寸上进行实际测试。
 
-### Latest verified build
+### 最近一次已验证的构建
 
-- Latest source commit: `d66169569123db7fdd006286f5a4002bf7cd4beb` — `Fix selected brush bounds refresh compilation`.
-- Android Build workflow run **#127**: passed, including debug APK build and artifact upload.
-- Core Tests workflow run **#208**: passed, including build and test steps.
-- The custom top-menu dropdown implementation and its toggle/switch behavior are included in the verified source revision.
+- 最近一次已验证的源码提交：`d66169569123db7fdd006286f5a4002bf7cd4beb` — `Fix selected brush bounds refresh compilation`。
+- Android Build 工作流 **#127**：通过，Debug APK 构建和构件上传均成功。
+- Core Tests 工作流 **#208**：通过，构建和测试步骤均成功。
+- 自定义顶部菜单下拉面板及其展开、切换和收起逻辑已包含在该次验证的源码版本中。
 
-### Next development focus
+### 下一阶段开发重点
 
-Continue bringing the Android editor closer to the actual Hammer workflow. Prioritize the missing editing tools and entity-definition pipeline while keeping the existing MAP/WAD/viewport workflows stable. Update this section in the same change whenever implementation progress or verified CI status changes.
+继续让 Android 编辑器接近 Hammer 的实际工作流。在保持现有 MAP/WAD/视口工作流稳定的前提下，优先补齐缺失的编辑工具和实体定义体系。每次实现进度或 CI 验证状态发生变化时，都应同步更新本节。
 
-## Development status policy
+## 进度记录规则
 
-This README is the handoff record for continuing work across conversations. After every source-code modification, update the current implementation status, limitations and next focus here in the same change. Record only features that are actually implemented and CI results that have been verified; do not describe planned or partially implemented features as complete.
+本 README 是跨对话继续开发时的交接记录。每次修改源码后，都必须在同一轮修改中更新当前实现进度、已知限制和下一阶段重点。只记录已经实际实现的功能和已经核实的 CI 结果，不得将计划中或仅部分实现的功能描述为已完成。
