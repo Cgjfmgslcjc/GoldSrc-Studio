@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -108,8 +109,25 @@ void build_wireframe_for(const goldsrc::renderer::Mesh& mesh, std::vector<float>
     }
 }
 
+void append_entity_marker(const goldsrc::map::Entity& entity, std::vector<float>& output) {
+    const auto* origin = entity.find_property("origin");
+    if (!origin) return;
+    std::istringstream stream(*origin);
+    float x = 0, y = 0, z = 0;
+    if (!(stream >> x >> y >> z) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
+    const std::vector<float> marker = {
+        x-8,y,z, x+8,y,z,
+        x,y-8,z, x,y+8,z,
+        x,y,z-8, x,y,z+8
+    };
+    output.insert(output.end(), marker.begin(), marker.end());
+}
+
 void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
     build_wireframe_for(mesh, g_wireframe);
+    if (g_map_editable) {
+        for (const auto& entity : g_document.entities) append_entity_marker(entity, g_wireframe);
+    }
 }
 
 bool copy_bytes(JNIEnv* env, jbyteArray array, std::vector<std::uint8_t>& out) {
@@ -506,6 +524,8 @@ Java_com_goldsrcstudio_MainActivity_nativeSelectEntity(JNIEnv* env,jobject,jint 
     if(!g_document.entities[g_selected_entity].brushes.empty()) {
         g_selected_brush=0;
         build_wireframe_for(g_mesh,g_selected_wireframe,true,g_selected_entity,g_selected_brush);
+    } else {
+        append_entity_marker(g_document.entities[g_selected_entity],g_selected_wireframe);
     }
     return nullptr;
 }
