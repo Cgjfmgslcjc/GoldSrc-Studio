@@ -740,6 +740,7 @@ class MainActivity : Activity() {
                             val pickY=event.y
                             queueEvent {
                                 val selected=nativePick3D(pickX,pickY,additive)
+                                surface.requestRender()
                                 val outline=nativeGetSelectedWireframe()
                                 val tv=nativeGetSelectedBrushVertices(0)
                                 val fv=nativeGetSelectedBrushVertices(1)
@@ -1553,6 +1554,7 @@ class MainActivity : Activity() {
     private fun pickBrush(view: Int, worldH: Float, worldV: Float, additive: Boolean = false) {
         surface.queueEvent {
             val selected = nativePickOrthographic(view, worldH, worldV, additive)
+            surface.requestRender()
             val outline = nativeGetSelectedWireframe()
             val topVertices = nativeGetSelectedBrushVertices(0)
             val frontVertices = nativeGetSelectedBrushVertices(1)
