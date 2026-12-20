@@ -32,6 +32,7 @@ import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.ceil
@@ -607,8 +608,7 @@ class MainActivity : Activity() {
     private val requestMap = 1001
     private val requestWad = 1002
     private val requestBsp = 1003
-    private val requestSave = 1004
-    private var pendingSaveText: String? = null
+    private var currentMapFileName: String? = null
     private lateinit var cameraScaleDetector: ScaleGestureDetector
     private var showTransparentEntities = true
 
@@ -823,7 +823,8 @@ class MainActivity : Activity() {
         }
         addToolbarMenu(menuBar, "文件", listOf(
             "新建 MAP" to { createNewMap() },
-            "打开 MAP" to { chooseMap() },
+            "打开已保存的 MAP" to { showMapLibrary() },
+            "从设备导入 MAP" to { chooseMap() },
             "打开 BSP" to { chooseBsp() },
             "添加 WAD 贴图包" to { chooseWads() },
             "保存 MAP" to { saveMap() }
@@ -872,8 +873,6 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(54, 58, 64))
         }
         addToolbarButton(bar, "新建") { createNewMap() }
-        addToolbarButton(bar, "MAP") { chooseMap() }
-        addToolbarButton(bar, "BSP") { chooseBsp() }
         addToolbarButton(bar, "WAD") { chooseWads() }
         addToolbarButton(bar, "适配") {
             topView.setWireframe(nativeWireframeCache)
@@ -1344,22 +1343,113 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    private fun mapStorageDirectory(): File = File(filesDir, "maps").apply { if (!exists()) mkdirs() }
+
     private fun saveMap() {
+        if (loadedBspBytes != null) {
+            showMessage("BSP 导入内容为只读，不能保存为 MAP。")
+            return
+        }
         surface.queueEvent {
             val text = nativeSerializeMap()
             runOnUiThread {
                 if (text == null || text.startsWith("ERROR:")) {
                     showMessage(text?.removePrefix("ERROR:") ?: "无法序列化 MAP 文件。")
-                } else {
-                    pendingSaveText = text
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/octet-stream"
-                        putExtra(Intent.EXTRA_TITLE, "untitled.map")
-                    }
-                    startActivityForResult(intent, requestSave)
+                    return@runOnUiThread
                 }
+                val input = EditText(this).apply {
+                    setSingleLine(true)
+                    hint = "地图文件名"
+                    setText(currentMapFileName ?: "untitled.map")
+                    setSelection(this.text.length)
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("保存 MAP 到应用目录")
+                    .setMessage("文件将保存到 GoldSrc Studio/maps。")
+                    .setView(input)
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("保存") { _, _ ->
+                        var name = input.text.toString().trim()
+                        if (name.isEmpty()) {
+                            showMessage("文件名不能为空。")
+                            return@setPositiveButton
+                        }
+                        name = name.substringAfterLast('/').substringAfterLast('\\')
+                        if (!name.endsWith(".map", ignoreCase = true)) name += ".map"
+                        val target = File(mapStorageDirectory(), name)
+                        val write = {
+                            try {
+                                target.writeText(text, Charsets.UTF_8)
+                                currentMapFileName = target.name
+                                loadedMapBytes = text.toByteArray(Charsets.UTF_8)
+                                loadedBspBytes = null
+                                status.text = "已保存：${target.name}（应用内部 maps 目录）"
+                            } catch (error: Exception) {
+                                showMessage("保存失败：${error.message ?: "无法写入文件"}")
+                            }
+                        }
+                        if (target.exists()) {
+                            AlertDialog.Builder(this)
+                                .setTitle("覆盖现有文件？")
+                                .setMessage("${target.name} 已存在，是否覆盖？")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("覆盖") { _, _ -> write() }
+                                .show()
+                        } else write()
+                    }
+                    .show()
             }
+        }
+    }
+
+    private fun showMapLibrary() {
+        val directory = mapStorageDirectory()
+        val files = directory.listFiles { file -> file.isFile && file.extension.equals("map", true) }
+            ?.sortedBy { it.name.lowercase() }.orEmpty()
+        val labels = files.map { it.name }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+            .setTitle("应用内 MAP 库")
+            .setItems(labels) { _, which -> openMapFile(files[which]) }
+            .setNeutralButton("从设备导入") { _, _ -> chooseMap() }
+            .setNegativeButton("关闭", null)
+        if (files.isEmpty()) {
+            builder.setMessage("应用目录中还没有 MAP 文件。保存地图后会自动出现在这里；也可以从设备导入。")
+        } else {
+            builder.setMessage("共找到 ${files.size} 个 MAP 文件")
+        }
+        builder.show()
+    }
+
+    private fun openMapFile(file: File) {
+        try {
+            val bytes = file.readBytes()
+            if (bytes.isEmpty()) {
+                showMessage("MAP 文件为空。")
+                return
+            }
+            loadMapDocument(bytes, file.name)
+        } catch (error: Exception) {
+            showMessage("读取 MAP 失败：${error.message ?: "无法读取文件"}")
+        }
+    }
+
+    private fun loadMapDocument(bytes: ByteArray, displayName: String?) {
+        status.text = "正在加载 MAP 并更新四个视图……"
+        val wadArray = wadFiles.toTypedArray()
+        surface.queueEvent {
+            val error = nativeLoadMap(bytes, wadArray)
+            if (error == null) surface.requestRender()
+            if (error == null) {
+                val wireframe = nativeGetWireframe()
+                runOnUiThread {
+                    loadedMapBytes = bytes
+                    loadedBspBytes = null
+                    loadedWadSnapshot = wadArray
+                    currentMapFileName = displayName
+                    setMapWireframe(wireframe)
+                    status.text = "MAP 已加载：${displayName ?: "外部文件"}  |  WAD：${wadArray.size} 个  |  四视图已更新"
+                }
+            } else runOnUiThread { status.text = "加载失败：${localizeMessage(error)}" }
         }
     }
 
@@ -1947,14 +2037,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         try {
-            if (requestCode == requestSave) {
-                val uri = data.data ?: return
-                val text = pendingSaveText ?: throw IllegalStateException("No serialized MAP data")
-                contentResolver.openOutputStream(uri, "w")?.use { stream -> stream.write(text.toByteArray(Charsets.UTF_8)) }
-                    ?: throw IllegalStateException("Cannot write selected MAP destination")
-                pendingSaveText = null
-                status.text = "MAP 文件已保存。"
-            } else if (requestCode == requestWad) {
+            if (requestCode == requestWad) {
                 val selected = ArrayList<Uri>()
                 data.clipData?.let { clip ->
                     for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
@@ -2000,22 +2083,7 @@ class MainActivity : Activity() {
                 val uri = data.data ?: return
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Cannot read selected MAP")
-                status.text = "正在加载 MAP 并更新四个视图……"
-                val wadArray = wadFiles.toTypedArray()
-                loadedMapBytes = bytes
-                loadedBspBytes = null
-                loadedWadSnapshot = wadArray
-                surface.queueEvent {
-                    val error = nativeLoadMap(bytes, wadArray)
-                    if (error == null) surface.requestRender()
-                    if (error == null) {
-                        val wireframe = nativeGetWireframe()
-                        runOnUiThread {
-                            setMapWireframe(wireframe)
-                            status.text = "MAP 已加载  |  WAD 贴图包：${wadArray.size} 个  |  三个正交视图 + 三维视图"
-                        }
-                    } else runOnUiThread { status.text = "加载失败：${localizeMessage(error)}" }
-                }
+                loadMapDocument(bytes, uri.lastPathSegment ?: "外部 MAP")
             }
         } catch (error: Exception) {
             showMessage(error.message ?: "File access failed")
