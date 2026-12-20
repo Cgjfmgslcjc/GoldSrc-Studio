@@ -1352,7 +1352,7 @@ class MainActivity : Activity() {
     private fun mapStorageDirectory(): File = File(filesDir, "maps").apply { if (!exists()) mkdirs() }
 
     private fun normalizedMapFileName(raw: String): String? {
-        var name = raw.trim().substringAfterLast('/').substringAfterLast('\\\\')
+        var name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
         if (name.isEmpty() || name == "." || name == "..") return null
         if (name.any { it.code < 32 || it in "<>:\"|?*" }) return null
         if (!name.endsWith(".map", ignoreCase = true)) name += ".map"
@@ -1362,7 +1362,7 @@ class MainActivity : Activity() {
     private fun writeMapFile(text: String, requestedName: String) {
         val name = normalizedMapFileName(requestedName)
         if (name == null) {
-            showMessage("工程名无效。请勿使用空名称或 \\/:*?\"<>| 等字符。")
+            showMessage("工程名无效。请勿使用空名称或 /:*?\"<>| 等字符。")
             return
         }
         val directory = mapStorageDirectory()
