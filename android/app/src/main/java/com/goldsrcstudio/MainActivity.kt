@@ -1407,14 +1407,13 @@ class MainActivity : Activity() {
         val files = directory.listFiles { file -> file.isFile && file.extension.equals("map", true) }
             ?.sortedBy { it.name.lowercase() }.orEmpty()
         val labels = files.map { it.name }.toTypedArray()
-        val builder = AlertDialog.Builder(this)
-            .setTitle("应用内 MAP 库")
-            .setItems(labels) { _, which -> openMapFile(files[which]) }
+        val builder = AlertDialog.Builder(this).setTitle("应用内 MAP 库")
             .setNeutralButton("从设备导入") { _, _ -> chooseMap() }
             .setNegativeButton("关闭", null)
         if (files.isEmpty()) {
             builder.setMessage("应用目录中还没有 MAP 文件。保存地图后会自动出现在这里；也可以从设备导入。")
         } else {
+            builder.setItems(labels) { _, which -> openMapFile(files[which]) }
             builder.setMessage("共找到 ${files.size} 个 MAP 文件")
         }
         builder.show()
