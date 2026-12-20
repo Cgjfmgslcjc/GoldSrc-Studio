@@ -61,6 +61,25 @@ int main() {
     assert(geometry::build_convex_brush(mixed_winding, mixed_mesh, &error));
     assert(mixed_mesh.vertices.size() == 8);
 
+    // QuArK/GenSurf terrain MAPs may use plane-defining points that are far
+    // outside the actual face polygon. Their winding cannot be inferred from
+    // the average of those points; select a consistent convex half-space set.
+    map::Brush terrain_brush;
+    terrain_brush.faces.push_back(face(
+        {-1024,0,0}, {-1024,0,128}, {-1024,128,0}, "SIDE_A"));
+    terrain_brush.faces.push_back(face(
+        {0,-128,0}, {128,-32,0}, {0,-128,128}, "SIDE_B"));
+    terrain_brush.faces.push_back(face(
+        {-85.33334f,0,0}, {-85.33334f,0,128}, {-170.66667f,128,0}, "SIDE_C"));
+    terrain_brush.faces.push_back(face(
+        {0,0,-128}, {128,0,-128}, {0,128,-128}, "BOTTOM"));
+    terrain_brush.faces.push_back(face(
+        {0,0,7.55556f}, {0,128,7.11111f}, {128,0,17.38889f}, "SLOPE"));
+    geometry::BrushMesh terrain_mesh;
+    assert(geometry::build_convex_brush(terrain_brush, terrain_mesh, &error));
+    assert(terrain_mesh.faces.size() == 5);
+    assert(terrain_mesh.vertices.size() == 6);
+
     map::Brush invalid;
     invalid.faces.push_back(face({0,0,0}, {1,0,0}, {2,0,0}, "DEGENERATE"));
     assert(!geometry::build_convex_brush(invalid, mesh, &error));

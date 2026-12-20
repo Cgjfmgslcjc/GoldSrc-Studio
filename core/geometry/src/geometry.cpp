@@ -193,10 +193,6 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
     }
     reference_center = mul(reference_center, 1.0 / static_cast<double>(reference_count));
 
-    // MAP face winding is not guaranteed to be consistent across exporters.
-    // Orient each plane independently toward the common interior reference.
-    // For a convex brush, the average of its face-defining points is a stable
-    // interior reference even when individual face point orders are reversed.
     for (const map::Face& face : brush.faces) {
         const DVec3 a = to_double(face.points[0]);
         const DVec3 b = to_double(face.points[1]);
@@ -208,15 +204,40 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
             return false;
         }
         normal = mul(normal, 1.0 / magnitude);
-        double distance = dot(normal, a);
-        if (dot(normal, reference_center) - distance > 0.0) {
-            normal = mul(normal, -1.0);
-            distance = -distance;
-        }
-        planes.push_back({normal, distance});
+        planes.push_back({normal, dot(normal, a)});
     }
 
-    BuildResult best = build_with_orientation(planes, brush, epsilon, true);
+    BuildResult best;
+    // Face point order is only a plane-orientation hint; exporters may choose
+    // either side independently. For small and medium brushes, test the
+    // unique half-space assignments (global inversion is equivalent) and
+    // retain the best closed convex result. This also handles MAP exporters
+    // whose three plane-defining points are far outside the visible face.
+    if (planes.size() <= 12) {
+        const std::uint64_t combinations = std::uint64_t{1} << (planes.size() - 1);
+        for (std::uint64_t mask = 0; mask < combinations; ++mask) {
+            std::vector<Plane> oriented = planes;
+            for (std::size_t i = 1; i < oriented.size(); ++i) {
+                if ((mask & (std::uint64_t{1} << (i - 1))) != 0) {
+                    oriented[i].normal = mul(oriented[i].normal, -1.0);
+                    oriented[i].distance = -oriented[i].distance;
+                }
+            }
+            BuildResult candidate = build_with_orientation(oriented, brush, epsilon, true);
+            if (candidate.valid && (!best.valid || candidate.score > best.score))
+                best = std::move(candidate);
+        }
+    } else {
+        // Avoid exponential work on unusually complex brushes. Use the
+        // average of the defining points as a conservative orientation hint.
+        for (Plane& plane : planes) {
+            if (dot(plane.normal, reference_center) - plane.distance > 0.0) {
+                plane.normal = mul(plane.normal, -1.0);
+                plane.distance = -plane.distance;
+            }
+        }
+        best = build_with_orientation(planes, brush, epsilon, true);
+    }
     if (!best.valid) {
         set_error(error, "brush planes do not enclose a valid convex solid with consistent winding");
         return false;
