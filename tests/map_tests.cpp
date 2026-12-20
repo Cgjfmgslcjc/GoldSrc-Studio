@@ -27,6 +27,7 @@ static const char* kValve220Fixture = R"MAP(
 "classname" "worldspawn"
 {
 ( 0 0 0 ) ( 0 64 0 ) ( 64 64 0 ) CONCRETE [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 0 0 0 ) ( 0 64 0 ) ( 64 64 0 ) {LADDER3A [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
 }
 }
 )MAP";
@@ -59,6 +60,7 @@ int main() {
     const Face& face = valve220.entities[0].brushes[0].faces[0];
     assert(face.mapping == TextureMapping::Valve220);
     assert(face.u_axis[0] == 1 && face.v_axis[1] == -1);
+    assert(valve220.entities[0].brushes[0].faces[1].texture == "{LADDER3A");
     assert(valve220.serialize(serialized, &error));
     Document valve220RoundTrip;
     assert(Document::parse(serialized, valve220RoundTrip, &error));

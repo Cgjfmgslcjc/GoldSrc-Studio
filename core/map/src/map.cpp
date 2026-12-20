@@ -37,7 +37,13 @@ public:
 
         const char c = input_[position_];
         switch (c) {
-            case '{': token.kind = TokenKind::OpenBrace; advance(); return true;
+            case '{':
+                if (position_ + 1 < input_.size() &&
+                    input_[position_ + 1] != ' ' && input_[position_ + 1] != '\\t' &&
+                    input_[position_ + 1] != '\\r' && input_[position_ + 1] != '\\n') {
+                    return read_word(token, error);
+                }
+                token.kind = TokenKind::OpenBrace; advance(); return true;
             case '}': token.kind = TokenKind::CloseBrace; advance(); return true;
             case '(': token.kind = TokenKind::OpenParen; advance(); return true;
             case ')': token.kind = TokenKind::CloseParen; advance(); return true;
@@ -320,8 +326,9 @@ void write_quoted(std::ostringstream& out, const std::string& value) {
 
 bool safe_texture_name(const std::string& name) {
     if (name.empty()) return false;
-    for (unsigned char c : name) {
-        if (c <= 0x20 || c == '"' || c == '{' || c == '}' || c == '(' ||
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (c <= 0x20 || c == '"' || (c == '{' && i != 0) || c == '}' || c == '(' ||
             c == ')' || c == '[' || c == ']') return false;
     }
     return true;
