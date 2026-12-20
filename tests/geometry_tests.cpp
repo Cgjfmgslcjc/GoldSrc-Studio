@@ -53,6 +53,14 @@ int main() {
     assert(geometry::build_convex_brush(reversed, reversed_mesh, &error));
     assert(reversed_mesh.vertices.size() == 8);
 
+    // Exporters can reverse individual face windings independently.
+    map::Brush mixed_winding = cube;
+    for (std::size_t i = 0; i < mixed_winding.faces.size(); i += 2)
+        std::swap(mixed_winding.faces[i].points[1], mixed_winding.faces[i].points[2]);
+    geometry::BrushMesh mixed_mesh;
+    assert(geometry::build_convex_brush(mixed_winding, mixed_mesh, &error));
+    assert(mixed_mesh.vertices.size() == 8);
+
     map::Brush invalid;
     invalid.faces.push_back(face({0,0,0}, {1,0,0}, {2,0,0}, "DEGENERATE"));
     assert(!geometry::build_convex_brush(invalid, mesh, &error));

@@ -179,6 +179,24 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
 
     std::vector<Plane> planes;
     planes.reserve(brush.faces.size());
+    DVec3 reference_center{};
+    std::size_t reference_count = 0;
+    for (const map::Face& face : brush.faces) {
+        for (const map::Vec3& point : face.points) {
+            reference_center = add(reference_center, to_double(point));
+            ++reference_count;
+        }
+    }
+    if (reference_count == 0) {
+        set_error(error, "brush contains no face points");
+        return false;
+    }
+    reference_center = mul(reference_center, 1.0 / static_cast<double>(reference_count));
+
+    // MAP face winding is not guaranteed to be consistent across exporters.
+    // Orient each plane independently toward the common interior reference.
+    // For a convex brush, the average of its face-defining points is a stable
+    // interior reference even when individual face point orders are reversed.
     for (const map::Face& face : brush.faces) {
         const DVec3 a = to_double(face.points[0]);
         const DVec3 b = to_double(face.points[1]);
@@ -190,12 +208,15 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
             return false;
         }
         normal = mul(normal, 1.0 / magnitude);
-        planes.push_back({normal, dot(normal, a)});
+        double distance = dot(normal, a);
+        if (dot(normal, reference_center) - distance > 0.0) {
+            normal = mul(normal, -1.0);
+            distance = -distance;
+        }
+        planes.push_back({normal, distance});
     }
 
-    BuildResult negative = build_with_orientation(planes, brush, epsilon, true);
-    BuildResult positive = build_with_orientation(planes, brush, epsilon, false);
-    BuildResult best = negative.score >= positive.score ? std::move(negative) : std::move(positive);
+    BuildResult best = build_with_orientation(planes, brush, epsilon, true);
     if (!best.valid) {
         set_error(error, "brush planes do not enclose a valid convex solid with consistent winding");
         return false;

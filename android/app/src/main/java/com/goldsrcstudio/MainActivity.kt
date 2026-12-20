@@ -1063,7 +1063,7 @@ class MainActivity : Activity() {
                 textSize = 10f
                 setTextColor(if (index == activeTool) Color.WHITE else Color.rgb(190, 196, 204))
                 setBackgroundColor(if (index == activeTool) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
-                isClickable = index == 0 || index == 1 || index == 2 || index == 3
+                isClickable = true
                 setOnClickListener {
                     activeTool = index
                     for (i in 0 until toolButtons.childCount) {
@@ -1073,11 +1073,16 @@ class MainActivity : Activity() {
                         (toolButtons.getChildAt(i) as TextView).setTextColor(
                             if (selected) Color.WHITE else Color.rgb(190, 196, 204))
                     }
-                    status.text = when (activeTool) {
-                        3 -> "实体块工具：在任意二维视图中拖动矩形创建实体块（16 单位网格吸附）。"
-                        2 -> "实体工具：点击二维视图放置实体，默认 classname 为 info_player_start。"
-                        1 -> "视图移动工具：拖动二维视图以平移工作区。"
-                        else -> "选择工具：点击实体块选中，拖动选中实体块即可移动。"
+                    if (activeTool == 4) {
+                        status.text = "贴图工具：选择纹理后应用到当前选中的 MAP 表面。"
+                        showTextureBrowser()
+                    } else {
+                        status.text = when (activeTool) {
+                            3 -> "实体块工具：在任意二维视图中拖动矩形创建实体块（16 单位网格吸附）。"
+                            2 -> "实体工具：点击二维视图放置实体，默认 classname 为 info_player_start。"
+                            1 -> "视图移动工具：拖动二维视图以平移工作区。"
+                            else -> "选择工具：点击实体块选中，拖动选中实体块即可移动。"
+                        }
                     }
                 }
             }
@@ -1998,6 +2003,16 @@ class MainActivity : Activity() {
                         .putString("selected_texture", currentSelection)
                         .apply()
                     dialogActive = false
+                    if (activeTool == 4) {
+                        activeTool = 0
+                        for (i in 0 until toolButtons.childCount) {
+                            val selected = i == 0
+                            toolButtons.getChildAt(i).setBackgroundColor(
+                                if (selected) Color.rgb(83, 91, 101) else Color.rgb(58, 62, 69))
+                            (toolButtons.getChildAt(i) as TextView).setTextColor(
+                                if (selected) Color.WHITE else Color.rgb(190, 196, 204))
+                        }
+                    }
                     thumbnailCache.values.forEach { if (!it.isRecycled) it.recycle() }
                     selectedPreview.setImageDrawable(null)
                 }
