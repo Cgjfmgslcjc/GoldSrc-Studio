@@ -214,11 +214,11 @@ bool build_convex_brush(const map::Brush& brush, BrushMesh& out,
     // retain the best closed convex result. This also handles MAP exporters
     // whose three plane-defining points are far outside the visible face.
     if (planes.size() <= 12) {
-        const std::uint64_t combinations = std::uint64_t{1} << (planes.size() - 1);
+        const std::uint64_t combinations = std::uint64_t{1} << planes.size();
         for (std::uint64_t mask = 0; mask < combinations; ++mask) {
             std::vector<Plane> oriented = planes;
-            for (std::size_t i = 1; i < oriented.size(); ++i) {
-                if ((mask & (std::uint64_t{1} << (i - 1))) != 0) {
+            for (std::size_t i = 0; i < oriented.size(); ++i) {
+                if ((mask & (std::uint64_t{1} << i)) != 0) {
                     oriented[i].normal = mul(oriented[i].normal, -1.0);
                     oriented[i].distance = -oriented[i].distance;
                 }

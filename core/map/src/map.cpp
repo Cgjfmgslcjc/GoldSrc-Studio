@@ -41,7 +41,18 @@ public:
                 if (position_ + 1 < input_.size() &&
                     input_[position_ + 1] != ' ' && input_[position_ + 1] != '\t' &&
                     input_[position_ + 1] != '\r' && input_[position_ + 1] != '\n') {
-                    return read_word(token, error);
+                    token.kind = TokenKind::Word;
+                    token.value.push_back('{');
+                    advance();
+                    while (position_ < input_.size()) {
+                        const char next = input_[position_];
+                        if (next == ' ' || next == '\t' || next == '\r' || next == '\n' ||
+                            next == '{' || next == '}' || next == '(' || next == ')' ||
+                            next == '[' || next == ']' || next == '"') break;
+                        token.value.push_back(next);
+                        advance();
+                    }
+                    return true;
                 }
                 token.kind = TokenKind::OpenBrace; advance(); return true;
             case '}': token.kind = TokenKind::CloseBrace; advance(); return true;
