@@ -474,6 +474,7 @@ Java_com_goldsrcstudio_MainActivity_nativeApplyTextureToSelectedFace(JNIEnv* env
     g_selected_entity = entity_index;
     g_selected_brush = brush_index;
     g_selected_face = face_index;
+    if (g_viewport) g_viewport->set_selected_face(entity_index, brush_index, face_index);
     build_wireframe_for(g_mesh, g_selected_wireframe, true, entity_index, brush_index);
     return nullptr;
 }
