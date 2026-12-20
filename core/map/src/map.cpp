@@ -39,8 +39,8 @@ public:
         switch (c) {
             case '{':
                 if (position_ + 1 < input_.size() &&
-                    input_[position_ + 1] != ' ' && input_[position_ + 1] != '\\t' &&
-                    input_[position_ + 1] != '\\r' && input_[position_ + 1] != '\\n') {
+                    input_[position_ + 1] != ' ' && input_[position_ + 1] != '\t' &&
+                    input_[position_ + 1] != '\r' && input_[position_ + 1] != '\n') {
                     return read_word(token, error);
                 }
                 token.kind = TokenKind::OpenBrace; advance(); return true;
