@@ -1774,7 +1774,7 @@ class MainActivity : Activity() {
                 var currentSelection: String? = savedSelection?.takeIf { names.contains(it) }
                 var dialogActive = true
                 lateinit var grid: GridView
-                lateinit var adapter: BaseAdapter
+                var adapter: BaseAdapter? = null
 
                 fun decodePreview(data: IntArray?): Bitmap? {
                     if (data == null || data.size < 3) return null
@@ -1800,7 +1800,7 @@ class MainActivity : Activity() {
                                 val thumb = Bitmap.createScaledBitmap(bitmap, 88, 88, false)
                                 if (thumb !== bitmap) bitmap.recycle()
                                 thumbnailCache[name] = thumb
-                                adapter.notifyDataSetChanged()
+                                adapter?.notifyDataSetChanged()
                             } else if (currentSelection == name) {
                                 selectedPreview.setImageBitmap(bitmap)
                                 previewHint.visibility = View.GONE
@@ -1863,7 +1863,7 @@ class MainActivity : Activity() {
                     filteredNames.clear()
                     filteredNames.addAll(names.filter { it.contains(normalized, ignoreCase = true) })
                     count.text = if (normalized.isEmpty()) "${names.size} 个纹理" else "${filteredNames.size} / ${names.size} 个纹理"
-                    adapter.notifyDataSetChanged()
+                    adapter?.notifyDataSetChanged()
                     grid.setSelection(0)
                 }
                 search.addTextChangedListener(object : android.text.TextWatcher {
