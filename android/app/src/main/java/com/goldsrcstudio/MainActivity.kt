@@ -1688,6 +1688,12 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
 
+                val preferences = getSharedPreferences("wad_texture_browser", MODE_PRIVATE)
+                val savedQuery = preferences.getString("query", "").orEmpty()
+                val savedSelection = preferences.getString("selected_texture", null)
+                val savedFirstPosition = preferences.getInt("first_visible_position", 0)
+                val savedTopOffset = preferences.getInt("top_offset", 0)
+
                 val dialog = android.app.Dialog(this)
                 val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.rgb(31, 34, 39)) }
                 val left = LinearLayout(this).apply {
@@ -1713,6 +1719,21 @@ class MainActivity : Activity() {
                 titleBlock.addView(title); titleBlock.addView(count)
                 leftHeader.addView(close); leftHeader.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
                 left.addView(leftHeader, LinearLayout.LayoutParams(-1, dp(48)))
+
+                val search = EditText(this).apply {
+                    setSingleLine(true)
+                    hint = "搜索纹理名称…"
+                    setTextColor(Color.WHITE)
+                    setHintTextColor(Color.rgb(150, 155, 164))
+                    textSize = 14f
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT
+                    setPadding(dp(12), 0, dp(12), 0)
+                    setBackground(android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.rgb(28, 31, 36)); cornerRadius = dp(5).toFloat()
+                        setStroke(dp(1), Color.rgb(76, 82, 91))
+                    })
+                }
+                left.addView(search, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8); bottomMargin = dp(6) })
 
                 val selectedName = TextView(this).apply {
                     text = "尚未选择纹理"; textSize = 19f; setTextColor(Color.WHITE)
@@ -1749,9 +1770,11 @@ class MainActivity : Activity() {
 
                 val thumbnailCache = HashMap<String, Bitmap>()
                 val pending = HashSet<String>()
-                var currentSelection: String? = null
+                val filteredNames = ArrayList(names)
+                var currentSelection: String? = savedSelection?.takeIf { names.contains(it) }
                 var dialogActive = true
                 lateinit var grid: GridView
+                lateinit var adapter: BaseAdapter
 
                 fun decodePreview(data: IntArray?): Bitmap? {
                     if (data == null || data.size < 3) return null
@@ -1777,7 +1800,7 @@ class MainActivity : Activity() {
                                 val thumb = Bitmap.createScaledBitmap(bitmap, 88, 88, false)
                                 if (thumb !== bitmap) bitmap.recycle()
                                 thumbnailCache[name] = thumb
-                                (grid.adapter as? BaseAdapter)?.notifyDataSetChanged()
+                                adapter.notifyDataSetChanged()
                             } else if (currentSelection == name) {
                                 selectedPreview.setImageBitmap(bitmap)
                                 previewHint.visibility = View.GONE
@@ -1793,9 +1816,9 @@ class MainActivity : Activity() {
                     selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
                     setPadding(dp(2), dp(8), dp(2), dp(4)); clipToPadding = false
                 }
-                grid.adapter = object : BaseAdapter() {
-                    override fun getCount(): Int = names.size
-                    override fun getItem(position: Int): Any = names[position]
+                adapter = object : BaseAdapter() {
+                    override fun getCount(): Int = filteredNames.size
+                    override fun getItem(position: Int): Any = filteredNames[position]
                     override fun getItemId(position: Int): Long = position.toLong()
                     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                         val tile = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
@@ -1815,13 +1838,15 @@ class MainActivity : Activity() {
                             }
                             addView(label, LinearLayout.LayoutParams(-1, dp(34)))
                         }
-                        val name = names[position]
+                        val name = filteredNames[position]
                         val image = tile.getChildAt(0) as ImageView
                         val label = tile.getChildAt(1) as TextView
                         label.text = name; image.setImageBitmap(thumbnailCache[name])
                         if (!thumbnailCache.containsKey(name)) requestTexture(name, true)
                         tile.setOnClickListener {
-                            currentSelection = name; selectedName.text = name
+                            currentSelection = name
+                            preferences.edit().putString("selected_texture", name).apply()
+                            selectedName.text = name
                             selectedPreview.setImageDrawable(null)
                             previewHint.visibility = View.VISIBLE; previewHint.text = "正在读取纹理……"
                             dimensions.text = "纹理尺寸：读取中"; confirm.isEnabled = true
@@ -1830,7 +1855,26 @@ class MainActivity : Activity() {
                         return tile
                     }
                 }
+                grid.adapter = adapter
                 left.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                fun applyFilter(query: String) {
+                    val normalized = query.trim()
+                    filteredNames.clear()
+                    filteredNames.addAll(names.filter { it.contains(normalized, ignoreCase = true) })
+                    count.text = if (normalized.isEmpty()) "${names.size} 个纹理" else "${filteredNames.size} / ${names.size} 个纹理"
+                    adapter.notifyDataSetChanged()
+                    grid.setSelection(0)
+                }
+                search.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val query = s?.toString().orEmpty()
+                        preferences.edit().putString("query", query).apply()
+                        applyFilter(query)
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
 
                 confirm.setOnClickListener {
                     val name = currentSelection ?: return@setOnClickListener
@@ -1857,6 +1901,13 @@ class MainActivity : Activity() {
                     }
                 }
                 dialog.setOnDismissListener {
+                    val first = grid.firstVisiblePosition.coerceAtLeast(0)
+                    val child = grid.getChildAt(0)
+                    preferences.edit()
+                        .putInt("first_visible_position", first)
+                        .putInt("top_offset", child?.top ?: 0)
+                        .putString("selected_texture", currentSelection)
+                        .apply()
                     dialogActive = false
                     thumbnailCache.values.forEach { if (!it.isRecycled) it.recycle() }
                     selectedPreview.setImageDrawable(null)
@@ -1864,6 +1915,20 @@ class MainActivity : Activity() {
                 dialog.setContentView(root)
                 dialog.show()
                 dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+                search.setText(savedQuery)
+                if (currentSelection != null) {
+                    val selected = currentSelection!!
+                    selectedName.text = selected
+                    confirm.isEnabled = true
+                    previewHint.text = "正在读取纹理……"
+                    dimensions.text = "纹理尺寸：读取中"
+                    requestTexture(selected, false)
+                }
+                grid.post {
+                    val position = savedFirstPosition.coerceIn(0, (filteredNames.size - 1).coerceAtLeast(0))
+                    grid.setSelectionFromTop(position, savedTopOffset)
+                }
             }
         }
     }
