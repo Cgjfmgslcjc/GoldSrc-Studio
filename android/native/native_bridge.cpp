@@ -55,6 +55,7 @@ struct ActiveVertexEdit {
     std::size_t brush = std::numeric_limits<std::size_t>::max();
     int view = -1;
     bool undo_recorded = false;
+    std::size_t endpoint_count = 0;
     goldsrc::map::Vec3 endpoints[2]{};
 };
 ActiveVertexEdit g_active_vertex_edit;
@@ -768,7 +769,8 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     if (continuing_edit) {
         // Keep the same physical edge while the brush is rebuilt after every
         // pointer update. Resolve saved endpoints against fresh intersections.
-        for (const auto& endpoint : g_active_vertex_edit.endpoints) {
+        for (std::size_t endpoint_index = 0; endpoint_index < g_active_vertex_edit.endpoint_count; ++endpoint_index) {
+            const auto& endpoint = g_active_vertex_edit.endpoints[endpoint_index];
             std::size_t nearest = topology.vertices.size();
             float nearest_distance = 2.0f * 2.0f;
             for (std::size_t i = 0; i < topology.vertices.size(); ++i) {
@@ -812,12 +814,19 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
                     std::fabs(projected_v(p) - projected_v(anchor)) <= projection_epsilon)
                     paired_vertices.push_back(i);
             }
+            // In this viewport a depth edge may no longer project to one
+            // handle. In that case the picked vertex is independent and must
+            // be edited alone rather than rejecting the drag.
+            if (paired_vertices.size() != 2) {
+                paired_vertices.clear();
+                paired_vertices.push_back(target_index);
+            }
         }
     }
 
-    if (paired_vertices.size() != 2) {
+    if (paired_vertices.empty() || paired_vertices.size() > 2) {
         g_active_vertex_edit = {};
-        return env->NewStringUTF("无法确定所选顶点对应的深度边，请重新点选顶点。");
+        return env->NewStringUTF("无法定位所选顶点，请重新点选顶点。");
     }
 
     if (!continuing_edit) {
@@ -826,8 +835,10 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
         g_active_vertex_edit.brush = g_selected_brush;
         g_active_vertex_edit.view = view;
         g_active_vertex_edit.undo_recorded = false;
+        g_active_vertex_edit.endpoint_count = paired_vertices.size();
         g_active_vertex_edit.endpoints[0] = topology.vertices[paired_vertices[0]];
-        g_active_vertex_edit.endpoints[1] = topology.vertices[paired_vertices[1]];
+        if (paired_vertices.size() == 2)
+            g_active_vertex_edit.endpoints[1] = topology.vertices[paired_vertices[1]];
     }
 
     // Keep a pre-edit snapshot so the first successful drag update becomes
@@ -932,8 +943,10 @@ Java_com_goldsrcstudio_MainActivity_nativeMoveSelectedBrushVertex(JNIEnv* env, j
     g_active_vertex_edit.entity = entity_index;
     g_active_vertex_edit.brush = brush_index;
     g_active_vertex_edit.view = view;
+    g_active_vertex_edit.endpoint_count = paired_vertices.size();
     g_active_vertex_edit.endpoints[0] = moved_vertices[paired_vertices[0]];
-    g_active_vertex_edit.endpoints[1] = moved_vertices[paired_vertices[1]];
+    if (paired_vertices.size() == 2)
+        g_active_vertex_edit.endpoints[1] = moved_vertices[paired_vertices[1]];
     refresh_selection_wireframe();
     return nullptr;
 }
