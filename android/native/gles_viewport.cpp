@@ -31,13 +31,14 @@ uniform bool uUseTexture;
 uniform bool uAlphaTest;
 uniform vec4 uColor;
 uniform float uOpacity;
+uniform bool uHighlight;
 out vec4 outColor;
 void main() {
     vec4 texel = uUseTexture ? texture(uTexture, vUv) : uColor;
     // GoldSrc {masked textures are cutouts, not blended translucent surfaces.
     // Discarding transparent palette pixels preserves depth for solid texels.
     if (uAlphaTest && texel.a < 0.5) discard;
-    outColor = texel;
+    outColor = uHighlight ? mix(texel, vec4(1.0, 0.58, 0.08, 1.0), 0.72) : texel;
     outColor.a *= uOpacity;
 })";
 
@@ -97,6 +98,7 @@ bool GlesViewport::initialize(std::string& error) {
     sampler_location_ = glGetUniformLocation(program_, "uTexture");
     opacity_location_ = glGetUniformLocation(program_, "uOpacity");
     alpha_test_location_ = glGetUniformLocation(program_, "uAlphaTest");
+    highlight_location_ = glGetUniformLocation(program_, "uHighlight");
     glGenVertexArrays(1, &vertex_array_);
     glGenBuffers(1, &vertex_buffer_);
     glGenBuffers(1, &index_buffer_);
@@ -203,6 +205,7 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
     glBindVertexArray(vertex_array_);
     glActiveTexture(GL_TEXTURE0);
 
+    glUniform1i(highlight_location_, GL_FALSE);
     // Opaque faces first; masked pixels use their palette-derived alpha.
     for (int transparent_pass = 0; transparent_pass < 2; ++transparent_pass) {
         if (transparent_pass) {
@@ -238,6 +241,21 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
             glDisable(GL_BLEND);
         }
     }
+    // Highlight the selected MAP face independently of the texture browser.
+    if (selected_entity_ != static_cast<std::size_t>(-1) && selected_brush_ != static_cast<std::size_t>(-1) && selected_face_ != static_cast<std::size_t>(-1)) {
+        const auto selected = std::find_if(faces_.begin(), faces_.end(), [&](const auto& face) { return face.entity_index == selected_entity_ && face.brush_index == selected_brush_ && face.face_index == selected_face_; });
+        if (selected != faces_.end()) {
+            glDepthMask(GL_FALSE); glDepthFunc(GL_LEQUAL); glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.0f, -1.0f);
+            const bool has_texture = selected->texture_found && selected->texture_index < textures_.size();
+            glUniform1i(highlight_location_, GL_TRUE);
+            glUniform1i(alpha_test_location_, has_texture && textures_[selected->texture_index].transparent ? GL_TRUE : GL_FALSE);
+            glUniform1f(opacity_location_, 1.0f);
+            if (has_texture) { glUniform1i(use_texture_location_, GL_TRUE); glBindTexture(GL_TEXTURE_2D, textures_[selected->texture_index].id); }
+            else { glUniform1i(use_texture_location_, GL_FALSE); glUniform4f(color_location_, 0.58f, 0.60f, 0.64f, 1.0f); }
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(selected->index_count), GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<std::uintptr_t>(selected->first_index) * sizeof(std::uint32_t)));
+            glDisable(GL_POLYGON_OFFSET_FILL); glDepthMask(GL_TRUE); glUniform1i(highlight_location_, GL_FALSE);
+        }
+    }
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
@@ -252,6 +270,7 @@ void GlesViewport::release() {
     if (program_) glDeleteProgram(program_);
     index_buffer_ = vertex_buffer_ = vertex_array_ = program_ = 0;
     faces_.clear();
+    clear_selected_face();
     index_count_ = 0;
 }
 

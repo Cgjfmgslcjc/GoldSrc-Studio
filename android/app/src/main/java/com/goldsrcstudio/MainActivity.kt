@@ -623,6 +623,8 @@ class MainActivity : Activity() {
     external fun nativeGetTextureNames(): String?
     external fun nativeGetTexturePreview(name: String): IntArray?
     external fun nativeApplyTextureToSelectedFace(name: String): String?
+    external fun nativeSetSelectedFaceSpecial(texture: String): String?
+    external fun nativeCreateSkybox(size: Float, skyName: String): String?
     external fun nativeCreateBrush(x: Float, y: Float, z: Float, size: Float): String?
     external fun nativeCreateBrushFromDrag(view: Int, h0: Float, v0: Float, h1: Float, v1: Float): String?
     external fun nativeMoveSelectedBrush(view: Int, deltaH: Float, deltaV: Float, begin: Boolean): String?
@@ -859,7 +861,10 @@ class MainActivity : Activity() {
             "实体列表" to { showEntityList() },
             "编辑属性" to { editSelectedProperty() },
             "检查地图" to { showMapValidation() },
-            "纹理浏览器 / 应用到选中面" to { showTextureBrowser() }
+            "纹理浏览器 / 应用到选中面" to { showTextureBrowser() },
+            "剔除选中面（NULL）" to { applySpecialFaceTexture("NULL", "已将选中面设为 NULL 剔除面。") },
+            "将选中面设为天空" to { applySpecialFaceTexture("sky", "已将选中面设为天空面。") },
+            "快速添加天空盒" to { showCreateSkyboxDialog() }
         ))
         container.addView(menuBar, LinearLayout.LayoutParams(-1, dp(28)))
 
@@ -1831,13 +1836,74 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun applySpecialFaceTexture(texture: String, message: String, dialog: android.app.Dialog? = null) {
+        if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读。"); return }
+        surface.queueEvent {
+            val error = nativeSetSelectedFaceSpecial(texture)
+            if (error == null) surface.requestRender()
+            val wire = if (error == null) nativeGetWireframe() else null
+            val outline = if (error == null) nativeGetSelectedWireframe() else null
+            val tv = if (error == null) nativeGetSelectedBrushVertices(0) else null
+            val fv = if (error == null) nativeGetSelectedBrushVertices(1) else null
+            val sv = if (error == null) nativeGetSelectedBrushVertices(2) else null
+            runOnUiThread {
+                if (error != null) showMessage(error) else {
+                    nativeWireframeCache = wire!!
+                    topView.setWireframe(wire, false); frontView.setWireframe(wire, false); sideView.setWireframe(wire, false)
+                    topView.setSelectedWireframe(outline!!); frontView.setSelectedWireframe(outline); sideView.setSelectedWireframe(outline)
+                    topView.setSelectedVertices(tv!!); frontView.setSelectedVertices(fv!!); sideView.setSelectedVertices(sv!!)
+                    status.text = message
+                    dialog?.dismiss()
+                }
+            }
+        }
+    }
+
+    private fun showCreateSkyboxDialog() {
+        if (loadedBspBytes != null) { showMessage("BSP 导入内容为只读，请先打开 MAP 工程。"); return }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val skyName = EditText(this).apply { setSingleLine(true); setText("desert"); hint = "天空名称（对应游戏 sky 资源）" }
+        val size = EditText(this).apply { setSingleLine(true); setText("4096"); hint = "天空盒边长（单位）"; inputType = InputType.TYPE_CLASS_NUMBER }
+        panel.addView(TextView(this).apply { text = "天空名称"; setTextColor(Color.LTGRAY) })
+        panel.addView(skyName)
+        panel.addView(TextView(this).apply { text = "天空盒尺寸"; setTextColor(Color.LTGRAY) })
+        panel.addView(size)
+        AlertDialog.Builder(this).setTitle("快速添加天空盒")
+            .setMessage("设置 worldspawn 的 skyname，并在原点创建六面 sky 纹理包围盒。请根据地图范围调整尺寸。")
+            .setView(panel).setNegativeButton("取消", null)
+            .setPositiveButton("创建") { _, _ ->
+                val extent = size.text.toString().toFloatOrNull()
+                val name = skyName.text.toString().trim()
+                if (extent == null || !extent.isFinite() || extent < 512f || extent > 32768f || name.isEmpty()) {
+                    showMessage("天空名称不能为空，尺寸必须在 512 到 32768 之间。")
+                    return@setPositiveButton
+                }
+                surface.queueEvent {
+                    val error = nativeCreateSkybox(extent, name)
+                    if (error == null) surface.requestRender()
+                    val wire = if (error == null) nativeGetWireframe() else null
+                    runOnUiThread {
+                        if (error != null) showMessage(error) else {
+                            nativeWireframeCache = wire!!
+                            setMapWireframe(wire)
+                            status.text = "已创建 ${extent.toInt()} 单位天空盒，skyname=$name。"
+                        }
+                    }
+                }
+            }.show()
+    }
+
     private fun showTextureBrowser() {
         surface.queueEvent {
             val namesText = nativeGetTextureNames().orEmpty()
             runOnUiThread {
                 val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
                 if (names.isEmpty()) {
-                    showMessage("当前没有可浏览的 WAD 纹理。请先通过“添加 WAD 贴图包”加载 WAD。")
+                    AlertDialog.Builder(this).setTitle("贴图库为空")
+                        .setMessage("当前没有已挂载的 WAD3 纹理。先添加 WAD 文件，再打开纹理浏览器。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("添加 WAD") { _, _ -> chooseWads() }.show()
                     return@runOnUiThread
                 }
 
@@ -1871,6 +1937,13 @@ class MainActivity : Activity() {
                 val count = TextView(this).apply { text = "${names.size} 个纹理"; textSize = 12f; setTextColor(Color.LTGRAY) }
                 titleBlock.addView(title); titleBlock.addView(count)
                 leftHeader.addView(close); leftHeader.addView(titleBlock, LinearLayout.LayoutParams(0, -2, 1f))
+                val addWad = TextView(this).apply {
+                    text = "＋WAD"; textSize = 12f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); setPadding(dp(10), 0, dp(10), 0)
+                    setBackgroundColor(Color.rgb(62, 91, 112))
+                    setOnClickListener { dialog.dismiss(); chooseWads() }
+                }
+                leftHeader.addView(addWad, LinearLayout.LayoutParams(-2, dp(40)))
                 left.addView(leftHeader, LinearLayout.LayoutParams(-1, dp(48)))
 
                 val search = EditText(this).apply {
@@ -1911,11 +1984,17 @@ class MainActivity : Activity() {
                     textSize = 12f; setTextColor(Color.LTGRAY); setPadding(0, dp(4), 0, dp(10))
                 }
                 val confirm = Button(this).apply { text = "确认并应用到选中面"; isEnabled = false }
+                val cullFace = Button(this).apply { text = "剔除选中面（NULL）" }
+                val skyFace = Button(this).apply { text = "设为天空面（sky）" }
+                cullFace.setOnClickListener { applySpecialFaceTexture("NULL", "已将选中面设为 NULL 剔除面。", dialog); dialog.dismiss() }
+                skyFace.setOnClickListener { applySpecialFaceTexture("sky", "已将选中面设为天空面。", dialog); dialog.dismiss() }
                 right.addView(selectedName, LinearLayout.LayoutParams(-1, dp(54)))
                 right.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
                 right.addView(dimensions, LinearLayout.LayoutParams(-1, -2))
                 right.addView(description, LinearLayout.LayoutParams(-1, -2))
-                right.addView(confirm, LinearLayout.LayoutParams(-1, dp(52)))
+                right.addView(confirm, LinearLayout.LayoutParams(-1, dp(48)))
+                right.addView(cullFace, LinearLayout.LayoutParams(-1, dp(44)))
+                right.addView(skyFace, LinearLayout.LayoutParams(-1, dp(44)))
                 val divider = View(this).apply { setBackgroundColor(Color.rgb(75, 79, 86)) }
                 root.addView(left, LinearLayout.LayoutParams(0, -1, 1.55f))
                 root.addView(divider, LinearLayout.LayoutParams(dp(1), -1))

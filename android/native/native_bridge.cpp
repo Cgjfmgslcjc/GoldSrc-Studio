@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -172,6 +173,7 @@ void clear_brush_selection() {
 }
 void select_brush(std::size_t entity, std::size_t brush, bool additive) {
     g_active_vertex_edit = {};
+    if (g_viewport) g_viewport->clear_selected_face();
     const auto key = std::make_pair(entity, brush);
     if (!additive) g_selected_brushes.clear();
     auto it = std::find(g_selected_brushes.begin(), g_selected_brushes.end(), key);
@@ -476,6 +478,66 @@ Java_com_goldsrcstudio_MainActivity_nativeApplyTextureToSelectedFace(JNIEnv* env
     return nullptr;
 }
 
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeSetSelectedFaceSpecial(JNIEnv* env, jobject, jstring texture_name) {
+    if (!g_map_editable) return env->NewStringUTF("BSP 导入内容为只读，不能修改表面。");
+    if (!texture_name || g_selected_entity >= g_document.entities.size() ||
+        g_selected_brush >= g_document.entities[g_selected_entity].brushes.size() ||
+        g_selected_face >= g_document.entities[g_selected_entity].brushes[g_selected_brush].faces.size())
+        return env->NewStringUTF("请先在 3D 或二维视图中选中一个具体表面。");
+    const char* raw = env->GetStringUTFChars(texture_name, nullptr);
+    if (!raw) return env->NewStringUTF("无法读取表面纹理名称。");
+    const std::string name(raw);
+    env->ReleaseStringUTFChars(texture_name, raw);
+    if (name != "NULL" && name != "sky") return env->NewStringUTF("不支持的特殊表面类型。");
+    const auto ei=g_selected_entity, bi=g_selected_brush, fi=g_selected_face;
+    const auto before=g_document; const auto undo_size=g_undo_stack.size();
+    push_undo_state();
+    g_document.entities[ei].brushes[bi].faces[fi].texture=name;
+    std::string error;
+    if (!rebuild_edited_map(error)) {
+        g_document=before; g_undo_stack.resize(undo_size);
+        std::string ignored; rebuild_edited_map(ignored);
+        return env->NewStringUTF(error.c_str());
+    }
+    g_selected_entity=ei; g_selected_brush=bi; g_selected_face=fi;
+    if (g_viewport) g_viewport->set_selected_face(ei,bi,fi);
+    build_wireframe_for(g_mesh,g_selected_wireframe,true,ei,bi);
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeCreateSkybox(JNIEnv* env, jobject, jfloat size, jstring sky_name) {
+    if (!g_map_editable) return env->NewStringUTF("请先新建或打开 MAP；BSP 导入内容为只读。");
+    if (!std::isfinite(size) || size<512.0f || size>32768.0f)
+        return env->NewStringUTF("天空盒尺寸必须在 512 到 32768 单位之间。");
+    if (!sky_name) return env->NewStringUTF("请输入天空盒名称。");
+    const char* raw=env->GetStringUTFChars(sky_name,nullptr);
+    if (!raw) return env->NewStringUTF("无法读取天空盒名称。");
+    const std::string sky(raw); env->ReleaseStringUTFChars(sky_name,raw);
+    if (sky.empty() || sky.size()>32 || !std::all_of(sky.begin(),sky.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';}))
+        return env->NewStringUTF("天空盒名称只能包含字母、数字、下划线和连字符。");
+    const float a=size*.5f,x0=-a,x1=a,y0=-a,y1=a,z0=-a,z1=a;
+    const goldsrc::map::Vec3 p[6][3]={
+        {{x1,y0,z0},{x1,y1,z0},{x1,y1,z1}},{{x0,y0,z0},{x0,y0,z1},{x0,y1,z1}},
+        {{x0,y1,z0},{x0,y1,z1},{x1,y1,z1}},{{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}},
+        {{x0,y0,z1},{x1,y0,z1},{x1,y1,z1}},{{x0,y0,z0},{x0,y1,z0},{x1,y1,z0}}
+    };
+    goldsrc::map::Brush brush;
+    for(int i=0;i<6;++i){goldsrc::map::Face f;f.points[0]=p[i][0];f.points[1]=p[i][1];f.points[2]=p[i][2];f.texture="sky";f.scale_u=1;f.scale_v=1;brush.faces.push_back(std::move(f));}
+    const auto before=g_document; const auto undo_size=g_undo_stack.size();
+    push_undo_state();
+    std::size_t world=g_document.entities.size();
+    for(std::size_t i=0;i<g_document.entities.size();++i){const auto*c=g_document.entities[i].find_property("classname");if(c&&*c=="worldspawn"){world=i;break;}}
+    if(world==g_document.entities.size()){goldsrc::map::Entity e;e.set_property("classname","worldspawn");g_document.entities.insert(g_document.entities.begin(),std::move(e));world=0;}
+    g_document.entities[world].set_property("skyname",sky);
+    g_document.entities[world].brushes.push_back(std::move(brush));
+    std::string error;
+    if(!rebuild_edited_map(error)){g_document=before;g_undo_stack.resize(undo_size);std::string ignored;rebuild_edited_map(ignored);return env->NewStringUTF(error.c_str());}
+    return nullptr;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeMountWads(JNIEnv* env, jobject, jobjectArray wad_arrays) {
     if (!wad_arrays || env->GetArrayLength(wad_arrays) == 0)
@@ -573,8 +635,10 @@ Java_com_goldsrcstudio_MainActivity_nativePickOrthographic(JNIEnv*, jobject, jin
     }
     const auto& face = g_mesh.faces[hit.face_index];
     select_brush(face.entity_index, face.brush_index, additive == JNI_TRUE);
-    if (g_selected_entity == face.entity_index && g_selected_brush == face.brush_index)
+    if (g_selected_entity == face.entity_index && g_selected_brush == face.brush_index) {
         g_selected_face = face.face_index;
+        if (g_viewport) g_viewport->set_selected_face(g_selected_entity, g_selected_brush, g_selected_face);
+    }
     if (g_selected_brushes.empty()) return static_cast<jlong>(-1);
     return static_cast<jlong>((static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu) << 32) |
                               static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu));
@@ -628,8 +692,10 @@ Java_com_goldsrcstudio_MainActivity_nativePick3D(JNIEnv*, jobject, jfloat x, jfl
     if (face.entity_index>=g_document.entities.size() ||
         face.brush_index>=g_document.entities[face.entity_index].brushes.size()) return -1;
     select_brush(face.entity_index,face.brush_index,additive==JNI_TRUE);
-    if (g_selected_entity==face.entity_index && g_selected_brush==face.brush_index)
+    if (g_selected_entity==face.entity_index && g_selected_brush==face.brush_index) {
         g_selected_face=face.face_index;
+        if (g_viewport) g_viewport->set_selected_face(g_selected_entity,g_selected_brush,g_selected_face);
+    }
     if (g_selected_brushes.empty()) return -1;
     return static_cast<jlong>((static_cast<std::uint64_t>(g_selected_entity & 0xffffffffu)<<32) |
                               static_cast<std::uint64_t>(g_selected_brush & 0xffffffffu));

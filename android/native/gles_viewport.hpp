@@ -21,6 +21,8 @@ public:
     void resize(int width, int height);
     void draw(const goldsrc::renderer::Camera& camera);
     void set_show_transparent_entities(bool show) { show_transparent_entities_ = show; }
+    void set_selected_face(std::size_t entity, std::size_t brush, std::size_t face) { selected_entity_ = entity; selected_brush_ = brush; selected_face_ = face; }
+    void clear_selected_face() { set_selected_face(static_cast<std::size_t>(-1), static_cast<std::size_t>(-1), static_cast<std::size_t>(-1)); }
     void release();
 
 private:
@@ -38,6 +40,10 @@ private:
     GLint sampler_location_ = -1;
     GLint opacity_location_ = -1;
     GLint alpha_test_location_ = -1;
+    GLint highlight_location_ = -1;
+    std::size_t selected_entity_ = static_cast<std::size_t>(-1);
+    std::size_t selected_brush_ = static_cast<std::size_t>(-1);
+    std::size_t selected_face_ = static_cast<std::size_t>(-1);
     GLsizei index_count_ = 0;
     bool show_transparent_entities_ = true;
     int width_ = 1;
