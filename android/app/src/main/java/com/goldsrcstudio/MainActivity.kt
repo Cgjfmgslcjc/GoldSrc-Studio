@@ -1382,7 +1382,7 @@ class MainActivity : Activity() {
                 showMessage("保存失败：${error.message ?: "无法写入文件"}")
             }
         }
-        if (target.exists() && target.name != currentMapFileName) {
+        if (target.exists() && (target.name != currentMapFileName || loadedMapBytes == null)) {
             AlertDialog.Builder(this)
                 .setTitle("覆盖现有工程？")
                 .setMessage("${target.name} 已存在，是否覆盖？")
