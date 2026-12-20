@@ -827,7 +827,8 @@ class MainActivity : Activity() {
             "从设备导入 MAP" to { chooseMap() },
             "打开 BSP" to { chooseBsp() },
             "添加 WAD 贴图包" to { chooseWads() },
-            "保存 MAP" to { saveMap() }
+            "保存 MAP" to { saveMap() },
+            "另存为 MAP" to { saveMapAs() }
         ))
         addToolbarMenu(menuBar, "编辑", listOf(
             "撤销" to { runHistoryCommand(true) },
@@ -1350,7 +1351,52 @@ class MainActivity : Activity() {
 
     private fun mapStorageDirectory(): File = File(filesDir, "maps").apply { if (!exists()) mkdirs() }
 
-    private fun saveMap() {
+    private fun normalizedMapFileName(raw: String): String? {
+        var name = raw.trim().substringAfterLast('/').substringAfterLast('\\\\')
+        if (name.isEmpty() || name == "." || name == "..") return null
+        if (name.any { it.code < 32 || it in "<>:\"|?*" }) return null
+        if (!name.endsWith(".map", ignoreCase = true)) name += ".map"
+        return name
+    }
+
+    private fun writeMapFile(text: String, requestedName: String) {
+        val name = normalizedMapFileName(requestedName)
+        if (name == null) {
+            showMessage("工程名无效。请勿使用空名称或 \\/:*?\"<>| 等字符。")
+            return
+        }
+        val directory = mapStorageDirectory()
+        val target = File(directory, name)
+        if (target.parentFile?.canonicalFile != directory.canonicalFile) {
+            showMessage("无效的 MAP 文件路径。")
+            return
+        }
+        val write = {
+            try {
+                target.writeText(text, Charsets.UTF_8)
+                currentMapFileName = target.name
+                loadedMapBytes = text.toByteArray(Charsets.UTF_8)
+                loadedBspBytes = null
+                status.text = "已保存工程：${target.name}"
+            } catch (error: Exception) {
+                showMessage("保存失败：${error.message ?: "无法写入文件"}")
+            }
+        }
+        if (target.exists() && target.name != currentMapFileName) {
+            AlertDialog.Builder(this)
+                .setTitle("覆盖现有工程？")
+                .setMessage("${target.name} 已存在，是否覆盖？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("覆盖") { _, _ -> write() }
+                .show()
+        } else if (target.exists() && target.name == currentMapFileName) {
+            write()
+        } else {
+            write()
+        }
+    }
+
+    private fun serializeMapForSave(onReady: (String) -> Unit) {
         if (loadedBspBytes != null) {
             showMessage("BSP 导入内容为只读，不能保存为 MAP。")
             return
@@ -1360,51 +1406,40 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (text == null || text.startsWith("ERROR:")) {
                     showMessage(text?.removePrefix("ERROR:") ?: "无法序列化 MAP 文件。")
-                    return@runOnUiThread
-                }
-                val input = EditText(this).apply {
-                    setSingleLine(true)
-                    hint = "地图文件名"
-                    setText(currentMapFileName ?: "untitled.map")
-                    setSelection(this.text.length)
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("保存 MAP 到应用目录")
-                    .setMessage("文件将保存到 GoldSrc Studio/maps。")
-                    .setView(input)
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("保存") { _, _ ->
-                        var name = input.text.toString().trim()
-                        if (name.isEmpty()) {
-                            showMessage("文件名不能为空。")
-                            return@setPositiveButton
-                        }
-                        name = name.substringAfterLast('/').substringAfterLast('\\')
-                        if (!name.endsWith(".map", ignoreCase = true)) name += ".map"
-                        val target = File(mapStorageDirectory(), name)
-                        val write = {
-                            try {
-                                target.writeText(text, Charsets.UTF_8)
-                                currentMapFileName = target.name
-                                loadedMapBytes = text.toByteArray(Charsets.UTF_8)
-                                loadedBspBytes = null
-                                status.text = "已保存：${target.name}（应用内部 maps 目录）"
-                            } catch (error: Exception) {
-                                showMessage("保存失败：${error.message ?: "无法写入文件"}")
-                            }
-                        }
-                        if (target.exists()) {
-                            AlertDialog.Builder(this)
-                                .setTitle("覆盖现有文件？")
-                                .setMessage("${target.name} 已存在，是否覆盖？")
-                                .setNegativeButton("取消", null)
-                                .setPositiveButton("覆盖") { _, _ -> write() }
-                                .show()
-                        } else write()
-                    }
-                    .show()
+                } else onReady(text)
             }
         }
+    }
+
+    private fun saveMap() {
+        serializeMapForSave { text ->
+            val name = currentMapFileName
+            if (name.isNullOrBlank()) {
+                saveMapAsWithText(text)
+            } else {
+                writeMapFile(text, name)
+            }
+        }
+    }
+
+    private fun saveMapAs() {
+        serializeMapForSave { text -> saveMapAsWithText(text) }
+    }
+
+    private fun saveMapAsWithText(text: String) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = "工程名称"
+            setText(currentMapFileName ?: "untitled.map")
+            setSelection(this.text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("另存为 MAP 工程")
+            .setMessage("工程保存在 GoldSrc Studio/maps 目录。")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ -> writeMapFile(text, input.text.toString()) }
+            .show()
     }
 
     private fun showMapLibrary() {
@@ -1701,27 +1736,51 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun createNewMap() {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = "工程名称"
+        }
         AlertDialog.Builder(this)
-            .setTitle("新建 MAP 地图")
-            .setMessage("将创建一个空白 GoldSrc MAP 文档，包含 worldspawn。当前未保存的编辑不会保留。")
+            .setTitle("新建 MAP 工程")
+            .setMessage("请输入工程名称。新工程会自动保存到 GoldSrc Studio/maps，之后可直接使用「保存 MAP」。")
+            .setView(input)
             .setNegativeButton("取消", null)
-            .setPositiveButton("新建") { _, _ ->
-                surface.queueEvent {
-                    val error = nativeNewMap()
-                    if (error == null) surface.requestRender()
-                    val wireframe = if (error == null) nativeGetWireframe() else null
-                    runOnUiThread {
-                        if (error != null) {
-                            showMessage(localizeMessage(error))
-                        } else {
-                            loadedMapBytes = null
-                            loadedBspBytes = null
-                            setMapWireframe(wireframe ?: FloatArray(0))
-                            status.text = "已创建空白 MAP。可以创建实体块或点实体，然后保存为 .map 文件。"
-                        }
-                    }
+            .setPositiveButton("创建") { _, _ ->
+                val name = normalizedMapFileName(input.text.toString())
+                if (name == null) {
+                    showMessage("工程名无效。请勿使用空名称或 \\/:*?\"<>| 等字符。")
+                    return@setPositiveButton
                 }
-            }.show()
+                if (loadedMapBytes != null || loadedBspBytes != null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("创建新工程？")
+                        .setMessage("当前地图的未保存修改不会保留。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("继续") { _, _ -> initializeNewMapProject(name) }
+                        .show()
+                } else initializeNewMapProject(name)
+            }
+            .show()
+    }
+
+    private fun initializeNewMapProject(fileName: String) {
+        surface.queueEvent {
+            val error = nativeNewMap()
+            if (error == null) surface.requestRender()
+            val wireframe = if (error == null) nativeGetWireframe() else null
+            runOnUiThread {
+                if (error != null) {
+                    showMessage(localizeMessage(error))
+                } else {
+                    loadedMapBytes = null
+                    loadedBspBytes = null
+                    currentMapFileName = fileName
+                    setMapWireframe(wireframe ?: FloatArray(0))
+                    status.text = "已创建工程：${fileName.removeSuffix(".map")}，正在保存初始 MAP……"
+                    saveMap()
+                }
+            }
+        }
     }
 
     private fun chooseMap() {
