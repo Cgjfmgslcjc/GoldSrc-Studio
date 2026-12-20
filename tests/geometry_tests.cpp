@@ -93,7 +93,8 @@ int main() {
     std::ostringstream terrain_stream;
     terrain_stream << terrain_file.rdbuf();
     map::Document terrain_document;
-    assert(map::Document::parse(terrain_stream.str(), terrain_document, &error));
+    std::string terrain_parse_error;
+    assert(map::Document::parse(terrain_stream.str(), terrain_document, &terrain_parse_error));
     std::size_t terrain_brush_count = 0;
     for (const map::Entity& entity : terrain_document.entities) {
         for (const map::Brush& terrain : entity.brushes) {
