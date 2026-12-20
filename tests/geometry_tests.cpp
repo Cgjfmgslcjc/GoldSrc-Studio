@@ -3,6 +3,8 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <fstream>
+#include <sstream>
 #include <utility>
 
 using namespace goldsrc;
@@ -83,6 +85,27 @@ int main() {
     map::Brush invalid;
     invalid.faces.push_back(face({0,0,0}, {1,0,0}, {2,0,0}, "DEGENERATE"));
     assert(!geometry::build_convex_brush(invalid, mesh, &error));
+
+    // Full QuArK 6.2 GenSurf map regression: every terrain brush must
+    // parse and reconstruct as a closed convex solid, not merely one sample.
+    std::ifstream terrain_file(std::string(GOLDSRC_TEST_FIXTURE_DIR) + "/surf1.map");
+    assert(terrain_file.good());
+    std::ostringstream terrain_stream;
+    terrain_stream << terrain_file.rdbuf();
+    map::Document terrain_document;
+    assert(map::Document::parse(terrain_stream.str(), terrain_document, &error));
+    std::size_t terrain_brush_count = 0;
+    for (const map::Entity& entity : terrain_document.entities) {
+        for (const map::Brush& terrain : entity.brushes) {
+            geometry::BrushMesh terrain_result;
+            assert(geometry::build_convex_brush(terrain, terrain_result, &error));
+            assert(terrain_result.faces.size() == terrain.faces.size());
+            for (const auto& polygon : terrain_result.faces)
+                assert(polygon.indices.size() >= 3);
+            ++terrain_brush_count;
+        }
+    }
+    assert(terrain_brush_count == 52);
 
     std::cout << "Geometry tests passed\n";
     return 0;

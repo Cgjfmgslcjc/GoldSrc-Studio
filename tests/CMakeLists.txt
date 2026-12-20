@@ -52,3 +52,7 @@ add_executable(goldsrc_bsp_decompiler_tests
 )
 target_link_libraries(goldsrc_bsp_decompiler_tests PRIVATE goldsrc_renderer)
 add_test(NAME goldsrc_bsp_decompiler_tests COMMAND goldsrc_bsp_decompiler_tests)
+
+target_compile_definitions(goldsrc_geometry_tests PRIVATE
+    GOLDSRC_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
