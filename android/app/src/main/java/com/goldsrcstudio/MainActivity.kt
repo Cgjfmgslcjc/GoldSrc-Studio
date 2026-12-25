@@ -1510,7 +1510,43 @@ class MainActivity : Activity() {
 
     private fun mapStorageDirectory(): File = File(filesDir, "maps").apply { if (!exists()) mkdirs() }
 
+    private fun persistWadArchives() {
+        try {
+            val directory = File(filesDir, "autosave/wads")
+            if (!directory.exists()) directory.mkdirs()
+            wadFiles.forEachIndexed { index, bytes ->
+                File(directory, "wad_$index.wad").writeBytes(bytes)
+            }
+            recoveryMeta.edit().putInt("wad_count", wadFiles.size).apply()
+            wadFileNames.forEachIndexed { index, name ->
+                recoveryMeta.edit().putString("wad_name_$index", name).apply()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreWadArchives() {
+        try {
+            val count = recoveryMeta.getInt("wad_count", 0).coerceIn(0, 128)
+            val directory = File(filesDir, "autosave/wads")
+            wadFiles.clear()
+            wadFileNames.clear()
+            for (index in 0 until count) {
+                val file = File(directory, "wad_$index.wad")
+                if (!file.isFile) continue
+                wadFiles.add(file.readBytes())
+                wadFileNames.add(recoveryMeta.getString("wad_name_$index", file.name) ?: file.name)
+            }
+            loadedWadSnapshot = wadFiles.toTypedArray()
+        } catch (_: Exception) {
+            wadFiles.clear()
+            wadFileNames.clear()
+            loadedWadSnapshot = emptyArray()
+        }
+    }
+
     private fun restoreRecoverySnapshot() {
+        restoreWadArchives()
         try {
             if (!recoveryFile.isFile || recoveryFile.length() <= 0L) return
             val bytes = recoveryFile.readBytes()
@@ -2550,6 +2586,7 @@ class MainActivity : Activity() {
                         wadFileNames.add(displayName)
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
+                persistWadArchives()
                 status.text = "正在挂载 WAD 贴图包……"
                 loadedWadSnapshot = wadFiles.toTypedArray()
                 val currentBsp = loadedBspBytes
