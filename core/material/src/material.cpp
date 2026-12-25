@@ -45,6 +45,17 @@ std::vector<std::string> Library::texture_names() const {
     return names;
 }
 
+std::vector<std::string> Library::texture_names(std::size_t archive_index) const {
+    if (archive_index >= archives_.size()) return {};
+    std::vector<std::string> names;
+    for (const auto& entry : archives_[archive_index].archive.entries()) {
+        if (entry.is_mip_texture() && !entry.name.empty()) names.push_back(entry.name);
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
+}
+
 bool Library::find_texture(const std::string& name, TextureLocation& out) const {
     for (std::size_t i = archives_.size(); i > 0; --i) {
         const std::size_t archive_index = i - 1;
@@ -82,6 +93,21 @@ bool Library::resolve_texture(const std::string& name, wad::Texture& out,
         return false;
     }
     return decode_texture(location, out, error);
+}
+
+bool Library::resolve_texture(const std::string& name, std::size_t archive_index,
+                              wad::Texture& out, Error* error) const {
+    if (archive_index >= archives_.size()) {
+        set_error(error, "WAD archive index is out of range");
+        return false;
+    }
+    const wad::Archive& archive = archives_[archive_index].archive;
+    const std::size_t entry_index = archive.find_texture(name);
+    if (entry_index == archive.entries().size()) {
+        set_error(error, "texture not found in selected WAD archive: " + name);
+        return false;
+    }
+    return decode_texture(TextureLocation{archive_index, entry_index}, out, error);
 }
 
 std::vector<FaceBinding> Library::bind_map(const map::Document& document) const {
