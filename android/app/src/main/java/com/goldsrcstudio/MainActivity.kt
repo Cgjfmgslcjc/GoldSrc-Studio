@@ -268,6 +268,15 @@ private class Grid2DView(
             }
         })
 
+    fun restoreCameraState(savedZoom: Float, savedPanX: Float, savedPanY: Float) {
+        zoom = savedZoom.coerceIn(0.015f, 8.0f)
+        panX = savedPanX
+        panY = savedPanY
+        invalidate()
+    }
+
+    fun cameraState(): FloatArray = floatArrayOf(zoom, panX, panY)
+
     fun setWireframe(data: FloatArray, fit: Boolean = true) {
         segments = data
         rebuildPath(segments, geometryPath)
@@ -833,6 +842,14 @@ class MainActivity : Activity() {
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
+        if (recoveryMeta.contains("top_zoom")) {
+            val top = recoveryMeta.getFloat("top_zoom", 0.45f)
+            topView.restoreCameraState(top, recoveryMeta.getFloat("top_pan_x", 0f), recoveryMeta.getFloat("top_pan_y", 0f))
+            val front = recoveryMeta.getFloat("front_zoom", 0.45f)
+            frontView.restoreCameraState(front, recoveryMeta.getFloat("front_pan_x", 0f), recoveryMeta.getFloat("front_pan_y", 0f))
+            val side = recoveryMeta.getFloat("side_zoom", 0.45f)
+            sideView.restoreCameraState(side, recoveryMeta.getFloat("side_pan_x", 0f), recoveryMeta.getFloat("side_pan_y", 0f))
+        }
         cameraScaleDetector = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -1528,7 +1545,13 @@ class MainActivity : Activity() {
                         temp.writeText(serialized, Charsets.UTF_8)
                         if (recoveryFile.exists()) recoveryFile.delete()
                         if (!temp.renameTo(recoveryFile)) recoveryFile.writeText(serialized, Charsets.UTF_8)
+                        val top = if (::topView.isInitialized) topView.cameraState() else FloatArray(3)
+                        val front = if (::frontView.isInitialized) frontView.cameraState() else FloatArray(3)
+                        val side = if (::sideView.isInitialized) sideView.cameraState() else FloatArray(3)
                         recoveryMeta.edit().putString("map_name", currentMapFileName ?: "自动恢复.map")
+                            .putFloat("top_zoom", top[0]).putFloat("top_pan_x", top[1]).putFloat("top_pan_y", top[2])
+                            .putFloat("front_zoom", front[0]).putFloat("front_pan_x", front[1]).putFloat("front_pan_y", front[2])
+                            .putFloat("side_zoom", side[0]).putFloat("side_pan_x", side[1]).putFloat("side_pan_y", side[2])
                             .putLong("saved_at", System.currentTimeMillis()).apply()
                     }
                 } catch (_: Exception) {
