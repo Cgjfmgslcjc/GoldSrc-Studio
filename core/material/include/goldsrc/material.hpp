@@ -37,6 +37,7 @@ public:
 
     std::size_t archive_count() const noexcept { return archives_.size(); }
     std::vector<std::string> texture_names() const;
+    std::vector<std::string> texture_names(std::size_t archive_index) const;
     const std::string& archive_name(std::size_t index) const;
 
     bool find_texture(const std::string& name, TextureLocation& out) const;
@@ -44,6 +45,8 @@ public:
                         Error* error = nullptr) const;
     bool resolve_texture(const std::string& name, wad::Texture& out,
                          Error* error = nullptr) const;
+    bool resolve_texture(const std::string& name, std::size_t archive_index,
+                         wad::Texture& out, Error* error = nullptr) const;
 
     std::vector<FaceBinding> bind_map(const map::Document& document) const;
 
