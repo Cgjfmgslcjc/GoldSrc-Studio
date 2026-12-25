@@ -1,6 +1,7 @@
 package com.goldsrcstudio
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.DialogInterface
 import android.content.Intent
@@ -167,7 +168,7 @@ private class StudioDialogBuilder(private val context: Activity) {
     }
 }
 
-private fun Activity.dp(value: Int): Int =
+private fun android.content.Context.dp(value: Int): Int =
     (value * resources.displayMetrics.density).toInt()
 
 private class Grid2DView(
