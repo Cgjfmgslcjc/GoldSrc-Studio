@@ -757,7 +757,7 @@ class MainActivity : Activity() {
     private var autosaveInFlight = false
     private val autosaveTask = object : Runnable {
         override fun run() {
-            if (loadedMapBytes != null && loadedBspBytes == null) saveRecoverySnapshot()
+            if (currentMapFileName != null && loadedBspBytes == null) saveRecoverySnapshot()
             autosaveHandler.postDelayed(this, 15_000L)
         }
     }
@@ -1104,11 +1104,12 @@ class MainActivity : Activity() {
                     val row = TextView(this@MainActivity).apply {
                         text = entry.first
                         gravity = Gravity.CENTER_VERTICAL
-                        textSize = 13f
+                        textSize = 12f
                         setTextColor(Color.rgb(232, 235, 240))
-                        setPadding(dp(14), 0, dp(22), 0)
+                        setPadding(dp(12), 0, dp(18), 0)
                         minWidth = dp(190)
-                        minHeight = dp(44)
+                        minHeight = 0
+                        minimumHeight = 0
                         isClickable = true
                         isFocusable = true
                         setBackgroundColor(Color.TRANSPARENT)
@@ -1560,7 +1561,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveRecoverySnapshot() {
-        if (autosaveInFlight || loadedBspBytes != null || loadedMapBytes == null || !::surface.isInitialized) return
+        if (autosaveInFlight || loadedBspBytes != null || currentMapFileName.isNullOrBlank() || !::surface.isInitialized) return
         autosaveInFlight = true
         surface.queueEvent {
             val serialized = nativeSerializeMap()
@@ -2704,7 +2705,7 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        if (loadedMapBytes != null && loadedBspBytes == null) saveRecoverySnapshot()
+        if (currentMapFileName != null && loadedBspBytes == null) saveRecoverySnapshot()
         super.onBackPressed()
     }
 
