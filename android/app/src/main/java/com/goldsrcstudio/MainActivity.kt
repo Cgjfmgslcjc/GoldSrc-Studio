@@ -13,6 +13,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -612,6 +614,16 @@ class MainActivity : Activity() {
     private var currentMapFileName: String? = null
     private lateinit var cameraScaleDetector: ScaleGestureDetector
     private var showTransparentEntities = true
+    private val recoveryFile by lazy { File(filesDir, "autosave/recovery.map") }
+    private val recoveryMeta by lazy { getSharedPreferences("workspace_recovery", MODE_PRIVATE) }
+    private val autosaveHandler = Handler(Looper.getMainLooper())
+    private var autosaveInFlight = false
+    private val autosaveTask = object : Runnable {
+        override fun run() {
+            if (loadedMapBytes != null && loadedBspBytes == null) saveRecoverySnapshot()
+            autosaveHandler.postDelayed(this, 15_000L)
+        }
+    }
 
     external fun nativeInitialize(): String?
     external fun nativeResize(width: Int, height: Int)
@@ -660,6 +672,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        restoreRecoverySnapshot()
         window.statusBarColor = Color.rgb(35, 38, 43)
         window.navigationBarColor = Color.rgb(28, 30, 34)
 
@@ -977,7 +990,7 @@ class MainActivity : Activity() {
                             false
                         }
                     }
-                    menu.addView(row, LinearLayout.LayoutParams(-1, dp(44)))
+                    menu.addView(row, LinearLayout.LayoutParams(-1, dp(26)))
                     if (index != items.lastIndex) {
                         menu.addView(View(this@MainActivity).apply {
                             setBackgroundColor(Color.rgb(65, 70, 78))
@@ -1359,6 +1372,44 @@ class MainActivity : Activity() {
     }
 
     private fun mapStorageDirectory(): File = File(filesDir, "maps").apply { if (!exists()) mkdirs() }
+
+    private fun restoreRecoverySnapshot() {
+        try {
+            if (!recoveryFile.isFile || recoveryFile.length() <= 0L) return
+            val bytes = recoveryFile.readBytes()
+            if (bytes.isEmpty()) return
+            loadedMapBytes = bytes
+            loadedBspBytes = null
+            currentMapFileName = recoveryMeta.getString("map_name", "自动恢复.map")
+        } catch (_: Exception) {
+            loadedMapBytes = null
+        }
+    }
+
+    private fun saveRecoverySnapshot() {
+        if (autosaveInFlight || loadedBspBytes != null || loadedMapBytes == null || !::surface.isInitialized) return
+        autosaveInFlight = true
+        surface.queueEvent {
+            val serialized = nativeSerializeMap()
+            runOnUiThread {
+                try {
+                    if (serialized != null && !serialized.startsWith("ERROR:")) {
+                        val parent = recoveryFile.parentFile
+                        if (parent != null && !parent.exists()) parent.mkdirs()
+                        val temp = File(recoveryFile.parentFile, "recovery.map.tmp")
+                        temp.writeText(serialized, Charsets.UTF_8)
+                        if (recoveryFile.exists()) recoveryFile.delete()
+                        if (!temp.renameTo(recoveryFile)) recoveryFile.writeText(serialized, Charsets.UTF_8)
+                        recoveryMeta.edit().putString("map_name", currentMapFileName ?: "自动恢复.map")
+                            .putLong("saved_at", System.currentTimeMillis()).apply()
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    autosaveInFlight = false
+                }
+            }
+        }
+    }
 
     private fun normalizedMapFileName(raw: String): String? {
         var name = raw.trim().substringAfterLast('/').substringAfterLast('\\')
@@ -2383,13 +2434,22 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        autosaveHandler.removeCallbacks(autosaveTask)
+        saveRecoverySnapshot()
         surface.onPause()
         super.onPause()
+    }
+
+    override fun onBackPressed() {
+        if (loadedMapBytes != null && loadedBspBytes == null) saveRecoverySnapshot()
+        super.onBackPressed()
     }
 
     override fun onResume() {
         super.onResume()
         surface.onResume()
+        autosaveHandler.removeCallbacks(autosaveTask)
+        autosaveHandler.postDelayed(autosaveTask, 15_000L)
     }
 
     override fun onDestroy() {
