@@ -191,9 +191,14 @@ void select_brush(std::size_t entity, std::size_t brush, bool additive) {
 
 void build_wireframe(const goldsrc::renderer::Mesh& mesh) {
     build_wireframe_for(mesh, g_wireframe);
+    std::vector<float> entity_markers;
     if (g_map_editable) {
-        for (const auto& entity : g_document.entities) append_entity_marker(entity, g_wireframe);
+        for (const auto& entity : g_document.entities) {
+            append_entity_marker(entity, g_wireframe);
+            append_entity_marker(entity, entity_markers);
+        }
     }
+    if (g_viewport) g_viewport->set_entity_markers(entity_markers);
 }
 
 bool rebuild_edited_map(std::string& error);
