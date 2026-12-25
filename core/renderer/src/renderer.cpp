@@ -40,6 +40,7 @@ map::Vec3 normal_of(const std::vector<map::Vec3>& points) {
             static_cast<float>(n.z/magnitude)};
 }
 
+// MAP face projections are expressed in texture-pixel units; normalization happens after material resolution.
 Vec2 project_uv(const map::Face& face, map::Vec3 p, map::Vec3 normal) {
     double u = 0, v = 0;
     if (face.mapping == map::TextureMapping::Valve220) {
