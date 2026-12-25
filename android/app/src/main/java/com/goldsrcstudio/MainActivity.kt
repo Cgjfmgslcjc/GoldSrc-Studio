@@ -1534,7 +1534,7 @@ class MainActivity : Activity() {
         header.addView(import, LinearLayout.LayoutParams(-2, dp(38)))
         root.addView(header)
         root.addView(TextView(this).apply {
-            text = "GoldSrc Studio/maps  ·  共 \${files.size} 个 MAP"
+            text = "GoldSrc Studio/maps  ·  共 ${files.size} 个 MAP"
             textSize = 11f
             setTextColor(Color.LTGRAY)
             setPadding(dp(2), 0, 0, dp(8))
@@ -1563,7 +1563,7 @@ class MainActivity : Activity() {
                     (row.getChildAt(0) as TextView).text = file.name
                     val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
                         .format(java.util.Date(file.lastModified()))
-                    (row.getChildAt(1) as TextView).text = "\${file.length()} 字节  ·  $date"
+                    (row.getChildAt(1) as TextView).text = "${file.length()} 字节  ·  $date"
                     row.setOnClickListener { dialog.dismiss(); openMapFile(file) }
                     return row
                 }
