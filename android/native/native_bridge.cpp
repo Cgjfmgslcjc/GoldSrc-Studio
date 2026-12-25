@@ -412,6 +412,47 @@ Java_com_goldsrcstudio_MainActivity_nativeGetTextureNames(JNIEnv* env, jobject) 
     return env->NewStringUTF(output.c_str());
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetTextureSources(JNIEnv* env, jobject) {
+    std::string output;
+    for (std::size_t archive = 0; archive < g_materials.archive_count(); ++archive) {
+        for (const auto& name : g_materials.texture_names(archive))
+            output += name + "\t" + std::to_string(archive) + "\n";
+    }
+    return env->NewStringUTF(output.c_str());
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_goldsrcstudio_MainActivity_nativeGetTexturePreviewFromArchive(JNIEnv* env, jobject, jstring texture_name, jint archive_index) {
+    if (!texture_name || archive_index < 0) return nullptr;
+    const char* raw = env->GetStringUTFChars(texture_name, nullptr);
+    if (!raw) return nullptr;
+    const std::string name(raw);
+    env->ReleaseStringUTFChars(texture_name, raw);
+    goldsrc::wad::Texture texture;
+    goldsrc::material::Error error;
+    if (!g_materials.resolve_texture(name, static_cast<std::size_t>(archive_index), texture, &error) ||
+        texture.width == 0 || texture.height == 0 || texture.width > 1024 || texture.height > 1024 ||
+        texture.indexed_pixels.size() < static_cast<std::size_t>(texture.width) * texture.height ||
+        texture.palette_rgb.size() < 768) return nullptr;
+    const std::size_t count = static_cast<std::size_t>(texture.width) * texture.height;
+    jintArray result = env->NewIntArray(static_cast<jsize>(count + 2));
+    if (!result) return nullptr;
+    std::vector<jint> pixels(count + 2);
+    pixels[0] = static_cast<jint>(texture.width); pixels[1] = static_cast<jint>(texture.height);
+    const bool masked = !name.empty() && name[0] == '{';
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = texture.indexed_pixels[i]; const std::size_t p = static_cast<std::size_t>(index) * 3;
+        const std::uint8_t alpha = masked && index == 255 ? 0 : 255;
+        pixels[i+2] = static_cast<jint>((static_cast<std::uint32_t>(alpha)<<24) |
+            (static_cast<std::uint32_t>(texture.palette_rgb[p])<<16) |
+            (static_cast<std::uint32_t>(texture.palette_rgb[p+1])<<8) |
+            static_cast<std::uint32_t>(texture.palette_rgb[p+2]));
+    }
+    env->SetIntArrayRegion(result,0,static_cast<jsize>(pixels.size()),pixels.data());
+    return result;
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_goldsrcstudio_MainActivity_nativeGetTexturePreview(JNIEnv* env, jobject, jstring texture_name) {
     if (!texture_name) return nullptr;

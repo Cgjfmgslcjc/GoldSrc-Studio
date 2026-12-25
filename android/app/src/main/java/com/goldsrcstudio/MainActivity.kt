@@ -602,6 +602,7 @@ class MainActivity : Activity() {
     private var cameraDownX = 0f
     private var cameraDownY = 0f
     private val wadFiles = ArrayList<ByteArray>()
+    private val wadFileNames = ArrayList<String>()
     private var loadedMapBytes: ByteArray? = null
     private var loadedBspBytes: ByteArray? = null
     private var loadedWadSnapshot: Array<ByteArray> = emptyArray()
@@ -621,6 +622,7 @@ class MainActivity : Activity() {
     external fun nativeLoadBsp(bspBytes: ByteArray, wadBytes: Array<ByteArray>): String?
     external fun nativeMountWads(wadBytes: Array<ByteArray>): String?
     external fun nativeGetTextureNames(): String?
+    external fun nativeGetTextureSources(): String?
     external fun nativeGetTexturePreview(name: String): IntArray?
     external fun nativeApplyTextureToSelectedFace(name: String): String?
     external fun nativeSetSelectedFaceSpecial(texture: String): String?
@@ -1899,8 +1901,14 @@ class MainActivity : Activity() {
     private fun showTextureBrowser() {
         surface.queueEvent {
             val namesText = nativeGetTextureNames().orEmpty()
+            val sourceText = nativeGetTextureSources().orEmpty()
             runOnUiThread {
                 val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
+                val textureSources = HashMap<String, Int>()
+                sourceText.lineSequence().forEach { line ->
+                    val fields = line.split('\t')
+                    if (fields.size >= 2) fields[1].toIntOrNull()?.let { textureSources[fields[0]] = it }
+                }
                 if (names.isEmpty()) {
                     AlertDialog.Builder(this).setTitle("贴图库为空")
                         .setMessage("当前没有已挂载的 WAD3 纹理。先添加 WAD 文件，再打开纹理浏览器。")
@@ -1947,6 +1955,23 @@ class MainActivity : Activity() {
                 }
                 leftHeader.addView(addWad, LinearLayout.LayoutParams(-2, dp(40)))
                 left.addView(leftHeader, LinearLayout.LayoutParams(-1, dp(48)))
+
+                val wadOptions = arrayListOf("全部 WAD（${names.size}）")
+                wadFileNames.forEachIndexed { index, fileName ->
+                    val countInArchive = textureSources.values.count { it == index }
+                    wadOptions.add("${fileName}（${countInArchive}）")
+                }
+                val savedWadFilter = preferences.getInt("wad_filter", -1)
+                var selectedWadIndex = savedWadFilter.takeIf { it in -1 until wadFileNames.size } ?: -1
+                val wadSpinner = android.widget.Spinner(this).apply {
+                    adapter = android.widget.ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, wadOptions)
+                    setSelection(selectedWadIndex + 1)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.rgb(28, 31, 36)); cornerRadius = dp(5).toFloat()
+                        setStroke(dp(1), Color.rgb(76, 82, 91))
+                    }
+                }
+                left.addView(wadSpinner, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8); bottomMargin = dp(2) })
 
                 val search = EditText(this).apply {
                     setSingleLine(true)
@@ -2095,10 +2120,23 @@ class MainActivity : Activity() {
                 fun applyFilter(query: String) {
                     val normalized = query.trim()
                     filteredNames.clear()
-                    filteredNames.addAll(names.filter { it.contains(normalized, ignoreCase = true) })
-                    count.text = if (normalized.isEmpty()) "${names.size} 个纹理" else "${filteredNames.size} / ${names.size} 个纹理"
+                    filteredNames.addAll(names.filter { name ->
+                        name.contains(normalized, ignoreCase = true) &&
+                            (selectedWadIndex < 0 || textureSources[name] == selectedWadIndex)
+                    })
+                    val scope = if (selectedWadIndex < 0) "全部 WAD" else wadFileNames.getOrNull(selectedWadIndex) ?: "WAD"
+                    val total = if (selectedWadIndex < 0) names.size else textureSources.values.count { it == selectedWadIndex }
+                    count.text = "${filteredNames.size} / ${total} 个纹理 · ${scope}"
                     adapter?.notifyDataSetChanged()
                     grid.setSelection(0)
+                }
+                wadSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        selectedWadIndex = position - 1
+                        preferences.edit().putInt("wad_filter", selectedWadIndex).apply()
+                        applyFilter(search.text?.toString().orEmpty())
+                    }
                 }
                 search.addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -2197,8 +2235,16 @@ class MainActivity : Activity() {
                     for (i in 0 until clip.itemCount) selected.add(clip.getItemAt(i).uri)
                 } ?: data.data?.let { selected.add(it) }
                 for (uri in selected) {
+                    val displayName = contentResolver.query(
+                        uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }?.takeIf { it.isNotBlank() }
+                        ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                        ?: "WAD ${wadFiles.size + 1}"
                     contentResolver.openInputStream(uri)?.use { stream ->
                         wadFiles.add(stream.readBytes())
+                        wadFileNames.add(displayName)
                     } ?: throw IllegalStateException("Cannot read selected WAD")
                 }
                 status.text = "正在挂载 WAD 贴图包……"
