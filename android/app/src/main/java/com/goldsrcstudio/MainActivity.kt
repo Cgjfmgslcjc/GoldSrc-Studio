@@ -1,7 +1,8 @@
 package com.goldsrcstudio
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -41,6 +42,133 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+
+private class StudioDialogBuilder(private val context: Activity) {
+    private var title: CharSequence? = null
+    private var message: CharSequence? = null
+    private var customView: View? = null
+    private var items: Array<out CharSequence>? = null
+    private var itemListener: ((DialogInterface, Int) -> Unit)? = null
+    private var positive: Pair<CharSequence, ((DialogInterface, Int) -> Unit)?>? = null
+    private var negative: Pair<CharSequence, ((DialogInterface, Int) -> Unit)?>? = null
+    private var neutral: Pair<CharSequence, ((DialogInterface, Int) -> Unit)?>? = null
+
+    fun setTitle(value: CharSequence) = apply { title = value }
+    fun setMessage(value: CharSequence) = apply { message = value }
+    fun setView(value: View) = apply { customView = value }
+    fun setItems(values: Array<out CharSequence>, listener: (DialogInterface, Int) -> Unit) =
+        apply { items = values; itemListener = listener }
+    fun setPositiveButton(value: CharSequence, listener: ((DialogInterface, Int) -> Unit)?) =
+        apply { positive = value to listener }
+    fun setNegativeButton(value: CharSequence, listener: ((DialogInterface, Int) -> Unit)?) =
+        apply { negative = value to listener }
+    fun setNeutralButton(value: CharSequence, listener: ((DialogInterface, Int) -> Unit)?) =
+        apply { neutral = value to listener }
+
+    fun show(): Dialog {
+        val dialog = Dialog(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(10))
+            setBackgroundColor(Color.rgb(43, 47, 53))
+        }
+        title?.let {
+            root.addView(TextView(context).apply {
+                text = it
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(10))
+            })
+        }
+        message?.let {
+            root.addView(TextView(context).apply {
+                text = it
+                textSize = 13f
+                setTextColor(Color.rgb(205, 211, 220))
+                setPadding(context.dp(2), 0, context.dp(2), context.dp(10))
+            })
+        }
+        customView?.let {
+            val parent = it.parent
+            if (parent is ViewGroup) parent.removeView(it)
+            root.addView(it, LinearLayout.LayoutParams(-1, -2))
+        }
+        items?.let { labels ->
+            val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            labels.forEachIndexed { index, label ->
+                val row = TextView(context).apply {
+                    text = label
+                    textSize = 14f
+                    setTextColor(Color.rgb(232, 235, 240))
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(context.dp(12), 0, context.dp(8), 0)
+                    minHeight = context.dp(42)
+                    isClickable = true
+                    setOnClickListener {
+                        itemListener?.invoke(dialog, index)
+                        dialog.dismiss()
+                    }
+                }
+                list.addView(row, LinearLayout.LayoutParams(-1, -2))
+                if (index != labels.lastIndex) {
+                    list.addView(View(context).apply {
+                        setBackgroundColor(Color.rgb(68, 73, 81))
+                    }, LinearLayout.LayoutParams(-1, context.dp(1)))
+                }
+            }
+            val scroll = ScrollView(context).apply { addView(list) }
+            root.addView(scroll, LinearLayout.LayoutParams(-1, context.dp(230)))
+        }
+        val actions = listOfNotNull(
+            neutral?.let { Triple(it.first, it.second, 0) },
+            negative?.let { Triple(it.first, it.second, 1) },
+            positive?.let { Triple(it.first, it.second, 2) }
+        )
+        if (actions.isNotEmpty()) {
+            val bar = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setPadding(0, context.dp(10), 0, 0)
+            }
+            actions.forEach { (label, callback, _) ->
+                val button = TextView(context).apply {
+                    text = label
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setPadding(context.dp(12), 0, context.dp(12), 0)
+                    minHeight = context.dp(38)
+                    setBackgroundColor(Color.rgb(62, 75, 90))
+                    setOnClickListener {
+                        callback?.invoke(dialog, 0)
+                        dialog.dismiss()
+                    }
+                }
+                bar.addView(button, LinearLayout.LayoutParams(-2, context.dp(38)).apply {
+                    leftMargin = context.dp(5)
+                })
+            }
+            root.addView(bar)
+        }
+        dialog.setContentView(root)
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.window?.setLayout(
+                (context.resources.displayMetrics.widthPixels * 0.86f).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        dialog.show()
+        dialog.window?.setLayout(
+            (context.resources.displayMetrics.widthPixels * 0.86f).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        return dialog
+    }
+}
+
+private fun Activity.dp(value: Int): Int =
+    (value * resources.displayMetrics.density).toInt()
 
 private class Grid2DView(
     context: android.content.Context,
@@ -1159,7 +1287,7 @@ class MainActivity : Activity() {
             hint = "边长 中心X 中心Y 中心Z"
             inputType = InputType.TYPE_CLASS_TEXT
         }
-        AlertDialog.Builder(this).setTitle("创建实体块")
+        StudioDialogBuilder(this).setTitle("创建实体块")
             .setMessage("输入边长和中心坐标：边长 X Y Z")
             .setView(input).setNegativeButton("取消", null)
             .setPositiveButton("创建") { _, _ ->
