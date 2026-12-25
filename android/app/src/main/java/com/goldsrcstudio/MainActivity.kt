@@ -2149,6 +2149,19 @@ class MainActivity : Activity() {
                         selectedWadIndex = position - 1
                         preferences.edit().putInt("wad_filter", selectedWadIndex).apply()
                         applyFilter(search.text?.toString().orEmpty())
+                        val selected = currentSelection
+                        if (selected != null && filteredNames.contains(selected)) {
+                            selectedPreview.setImageDrawable(null)
+                            previewHint.visibility = View.VISIBLE
+                            previewHint.text = "正在读取纹理……"
+                            dimensions.text = "纹理尺寸：读取中"
+                            requestTexture(selected, false)
+                        } else if (selected != null) {
+                            selectedPreview.setImageDrawable(null)
+                            previewHint.visibility = View.VISIBLE
+                            previewHint.text = "当前 WAD 中没有该纹理"
+                            dimensions.text = "纹理尺寸：—"
+                        }
                     }
                 }
                 search.addTextChangedListener(object : android.text.TextWatcher {
