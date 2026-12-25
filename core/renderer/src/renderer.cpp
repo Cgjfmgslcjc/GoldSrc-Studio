@@ -200,9 +200,21 @@ bool build_map_mesh(const map::Document& document,
                 }
                 const std::uint32_t first_vertex =
                     static_cast<std::uint32_t>(built.vertices.size());
+                const map::Face& source_face = brush.faces[face_index];
+                float texture_width = 1.0f;
+                float texture_height = 1.0f;
+                if (face.texture_found && face.texture_index < built.textures.size()) {
+                    const RenderTexture& texture = built.textures[face.texture_index];
+                    texture_width = static_cast<float>(texture.width);
+                    texture_height = static_cast<float>(texture.height);
+                }
                 for (map::Vec3 point : polygon_points) {
-                    const map::Face& source_face = brush.faces[face_index];
-                    built.vertices.push_back({point, normal, project_uv(source_face, point, normal)});
+                    Vec2 uv = project_uv(source_face, point, normal);
+                    // MAP texture projection values are measured in texels; OpenGL
+                    // sampler coordinates are normalized to the [0, 1] texture range.
+                    uv.u /= texture_width;
+                    uv.v /= texture_height;
+                    built.vertices.push_back({point, normal, uv});
                 }
                 const std::size_t triangle_index_count = (polygon_points.size() - 2) * 3;
                 if (triangle_index_count >
