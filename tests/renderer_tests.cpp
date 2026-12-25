@@ -89,8 +89,9 @@ int main() {
     const auto& first_face=mesh.faces[0];
     assert(first_face.index_count==6);
     const auto& first_vertex=mesh.vertices[0];
-    assert(first_vertex.uv.u==4.5f || first_vertex.uv.u==3.5f);
-    assert(first_vertex.uv.v==0.75f || first_vertex.uv.v==1.25f);
+    // MAP projection is in texels; the GPU receives normalized sampler UVs.
+    assert(first_vertex.uv.u==4.5f/16.0f || first_vertex.uv.u==3.5f/16.0f);
+    assert(first_vertex.uv.v==0.75f/16.0f || first_vertex.uv.v==1.25f/16.0f);
 
     // An invalid brush must fail without replacing the caller's previous mesh.
     const std::size_t previous_vertices=mesh.vertices.size();
