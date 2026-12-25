@@ -102,7 +102,9 @@ bool GlesViewport::initialize(std::string& error) {
     glGenVertexArrays(1, &vertex_array_);
     glGenBuffers(1, &vertex_buffer_);
     glGenBuffers(1, &index_buffer_);
-    if (!vertex_array_ || !vertex_buffer_ || !index_buffer_) {
+    glGenVertexArrays(1, &marker_vertex_array_);
+    glGenBuffers(1, &marker_vertex_buffer_);
+    if (!vertex_array_ || !vertex_buffer_ || !index_buffer_ || !marker_vertex_array_ || !marker_vertex_buffer_) {
         error = "OpenGL ES could not allocate viewport buffers";
         release();
         return false;
@@ -116,6 +118,13 @@ bool GlesViewport::initialize(std::string& error) {
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(GpuVertex),
                           reinterpret_cast<void*>(offsetof(GpuVertex, uv)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, index_buffer_);
+    glBindVertexArray(0);
+    glBindVertexArray(marker_vertex_array_);
+    glBindBuffer(GL_ARRAY_BUFFER, marker_vertex_buffer_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(GpuVertex), reinterpret_cast<void*>(offsetof(GpuVertex, position)));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(GpuVertex), reinterpret_cast<void*>(offsetof(GpuVertex, uv)));
     glBindVertexArray(0);
     glUseProgram(program_);
     glUniform1i(sampler_location_, 0);
@@ -256,6 +265,24 @@ void GlesViewport::draw(const goldsrc::renderer::Camera& camera) {
             glDisable(GL_POLYGON_OFFSET_FILL); glDepthMask(GL_TRUE); glUniform1i(highlight_location_, GL_FALSE);
         }
     }
+    if (!entity_markers_.empty() && entity_markers_.size() % 6 == 0) {
+        std::vector<GpuVertex> marker_vertices;
+        marker_vertices.reserve(entity_markers_.size() / 3);
+        for (std::size_t i = 0; i + 2 < entity_markers_.size(); i += 3)
+            marker_vertices.push_back({{entity_markers_[i], entity_markers_[i + 1], entity_markers_[i + 2]}, {0.0f, 0.0f}});
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glBindVertexArray(marker_vertex_array_);
+        glBindBuffer(GL_ARRAY_BUFFER, marker_vertex_buffer_);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(marker_vertices.size() * sizeof(GpuVertex)), marker_vertices.data(), GL_DYNAMIC_DRAW);
+        glUniform1i(use_texture_location_, GL_FALSE);
+        glUniform1i(alpha_test_location_, GL_FALSE);
+        glUniform1f(opacity_location_, 1.0f);
+        glUniform4f(color_location_, 0.95f, 0.72f, 0.24f, 1.0f);
+        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(marker_vertices.size()));
+        glDepthMask(GL_TRUE);
+        glEnable(GL_CULL_FACE);
+    }
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
@@ -267,9 +294,12 @@ void GlesViewport::release() {
     if (index_buffer_) glDeleteBuffers(1, &index_buffer_);
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (vertex_array_) glDeleteVertexArrays(1, &vertex_array_);
+    if (marker_vertex_array_) glDeleteVertexArrays(1, &marker_vertex_array_);
+    if (marker_vertex_buffer_) glDeleteBuffers(1, &marker_vertex_buffer_);
     if (program_) glDeleteProgram(program_);
-    index_buffer_ = vertex_buffer_ = vertex_array_ = program_ = 0;
+    index_buffer_ = vertex_buffer_ = vertex_array_ = marker_vertex_buffer_ = marker_vertex_array_ = program_ = 0;
     faces_.clear();
+    entity_markers_.clear();
     clear_selected_face();
     index_count_ = 0;
 }
