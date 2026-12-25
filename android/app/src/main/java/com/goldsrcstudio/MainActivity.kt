@@ -1503,22 +1503,97 @@ class MainActivity : Activity() {
     }
 
     private fun showMapLibrary() {
-        val directory = mapStorageDirectory()
-        val files = directory.listFiles { file -> file.isFile && file.extension.equals("map", true) }
-            ?.sortedBy { it.name.lowercase() }.orEmpty()
-        val labels = files.map { it.name }.toTypedArray()
-        val builder = AlertDialog.Builder(this).setTitle("应用内 MAP 库")
-            .setNeutralButton("从设备导入") { _, _ -> chooseMap() }
-            .setNegativeButton("关闭", null)
-        if (files.isEmpty()) {
-            builder.setMessage("应用目录中还没有 MAP 文件。保存地图后会自动出现在这里；也可以从设备导入。")
-        } else {
-            builder.setItems(labels) { _, which -> openMapFile(files[which]) }
-            builder.setMessage("共找到 ${files.size} 个 MAP 文件")
+        val files = mapStorageDirectory().listFiles { file ->
+            file.isFile && file.extension.equals("map", true)
+        }?.sortedBy { it.name.lowercase() }.orEmpty()
+        val dialog = android.app.Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.rgb(43, 47, 53))
         }
-        builder.show()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "MAP 工程库"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(44), 1f))
+        val import = TextView(this).apply {
+            text = "导入"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), 0, dp(14), 0)
+            setBackgroundColor(Color.rgb(62, 91, 112))
+            setOnClickListener { dialog.dismiss(); chooseMap() }
+        }
+        header.addView(import, LinearLayout.LayoutParams(-2, dp(38)))
+        root.addView(header)
+        root.addView(TextView(this).apply {
+            text = "GoldSrc Studio/maps  ·  共 \${files.size} 个 MAP"
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(2), 0, 0, dp(8))
+        })
+        val list = ListView(this).apply {
+            divider = android.graphics.drawable.ColorDrawable(Color.rgb(67, 72, 80))
+            dividerHeight = dp(1)
+            adapter = object : BaseAdapter() {
+                override fun getCount() = files.size
+                override fun getItem(position: Int) = files[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        addView(TextView(this@MainActivity).apply {
+                            textSize = 14f
+                            setTextColor(Color.WHITE)
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            textSize = 10f
+                            setTextColor(Color.LTGRAY)
+                        })
+                    }
+                    val file = files[position]
+                    (row.getChildAt(0) as TextView).text = file.name
+                    val date = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                        .format(java.util.Date(file.lastModified()))
+                    (row.getChildAt(1) as TextView).text = "\${file.length()} 字节  ·  $date"
+                    row.setOnClickListener { dialog.dismiss(); openMapFile(file) }
+                    return row
+                }
+            }
+        }
+        val empty = TextView(this).apply {
+            text = "这里还没有 MAP 文件。\n保存工程后会自动出现在此列表。"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+        }
+        root.addView(FrameLayout(this).apply {
+            addView(list, FrameLayout.LayoutParams(-1, -1))
+            addView(empty, FrameLayout.LayoutParams(-1, -1))
+            if (files.isNotEmpty()) empty.visibility = View.GONE
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(TextView(this).apply {
+            text = "关闭"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(10), 0, dp(4))
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.82f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt())
     }
-
     private fun openMapFile(file: File) {
         try {
             val bytes = file.readBytes()
