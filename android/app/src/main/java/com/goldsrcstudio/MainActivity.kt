@@ -842,14 +842,6 @@ class MainActivity : Activity() {
             { view, dh, dv, begin -> moveSelectedBrush(view, dh, dv, begin) },
             { view, x, y, z, dh, dv, begin -> moveSelectedBrushVertex(view, x, y, z, dh, dv, begin) },
             { view, h0, v0, h1, v1 -> createBrushFromDrag(view, h0, v0, h1, v1) })
-        if (recoveryMeta.contains("top_zoom")) {
-            val top = recoveryMeta.getFloat("top_zoom", 0.45f)
-            topView.restoreCameraState(top, recoveryMeta.getFloat("top_pan_x", 0f), recoveryMeta.getFloat("top_pan_y", 0f))
-            val front = recoveryMeta.getFloat("front_zoom", 0.45f)
-            frontView.restoreCameraState(front, recoveryMeta.getFloat("front_pan_x", 0f), recoveryMeta.getFloat("front_pan_y", 0f))
-            val side = recoveryMeta.getFloat("side_zoom", 0.45f)
-            sideView.restoreCameraState(side, recoveryMeta.getFloat("side_pan_x", 0f), recoveryMeta.getFloat("side_pan_y", 0f))
-        }
         cameraScaleDetector = ScaleGestureDetector(this,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -1783,6 +1775,14 @@ class MainActivity : Activity() {
         topView.setWireframe(data)
         frontView.setWireframe(data)
         sideView.setWireframe(data)
+        if (recoveryMeta.contains("top_zoom")) {
+            val top = recoveryMeta.getFloat("top_zoom", 0.45f)
+            topView.restoreCameraState(top, recoveryMeta.getFloat("top_pan_x", 0f), recoveryMeta.getFloat("top_pan_y", 0f))
+            val front = recoveryMeta.getFloat("front_zoom", 0.45f)
+            frontView.restoreCameraState(front, recoveryMeta.getFloat("front_pan_x", 0f), recoveryMeta.getFloat("front_pan_y", 0f))
+            val side = recoveryMeta.getFloat("side_zoom", 0.45f)
+            sideView.restoreCameraState(side, recoveryMeta.getFloat("side_pan_x", 0f), recoveryMeta.getFloat("side_pan_y", 0f))
+        }
         clearSelectionOverlay()
     }
 
