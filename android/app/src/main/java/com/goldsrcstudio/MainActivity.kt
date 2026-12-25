@@ -1906,9 +1906,16 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val names = namesText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
                 val textureSources = HashMap<String, Int>()
+                val archiveTextureNames = HashMap<Int, MutableSet<String>>()
                 sourceText.lineSequence().forEach { line ->
                     val fields = line.split('\t')
-                    if (fields.size >= 2) fields[1].toIntOrNull()?.let { textureSources[fields[0]] = it }
+                    if (fields.size >= 2) {
+                        val archive = fields[1].toIntOrNull()
+                        if (archive != null) {
+                            archiveTextureNames.getOrPut(archive) { linkedSetOf() }.add(fields[0])
+                            textureSources[fields[0]] = archive
+                        }
+                    }
                 }
                 if (names.isEmpty()) {
                     AlertDialog.Builder(this).setTitle("贴图库为空")
@@ -1959,7 +1966,7 @@ class MainActivity : Activity() {
 
                 val wadOptions = arrayListOf("全部 WAD（${names.size}）")
                 wadFileNames.forEachIndexed { index, fileName ->
-                    val countInArchive = textureSources.values.count { it == index }
+                    val countInArchive = archiveTextureNames[index]?.size ?: 0
                     wadOptions.add("${fileName}（${countInArchive}）")
                 }
                 val savedWadFilter = preferences.getInt("wad_filter", -1)
@@ -2043,12 +2050,15 @@ class MainActivity : Activity() {
                     return Bitmap.createBitmap(data, 2, width, width, height, Bitmap.Config.ARGB_8888)
                 }
                 fun requestTexture(name: String, thumbnail: Boolean) {
-                    if (thumbnail && (thumbnailCache.containsKey(name) || pending.contains(name))) return
-                    if (thumbnail) pending.add(name)
+                    val archiveIndex = if (selectedWadIndex >= 0) selectedWadIndex else textureSources[name] ?: -1
+                    val cacheKey = "$archiveIndex:$name"
+                    if (archiveIndex < 0) return
+                    if (thumbnail && (thumbnailCache.containsKey(cacheKey) || pending.contains(cacheKey))) return
+                    if (thumbnail) pending.add(cacheKey)
                     surface.queueEvent {
-                        val bitmap = decodePreview(nativeGetTexturePreview(name))
+                        val bitmap = decodePreview(nativeGetTexturePreviewFromArchive(name, archiveIndex))
                         runOnUiThread {
-                            if (thumbnail) pending.remove(name)
+                            if (thumbnail) pending.remove(cacheKey)
                             if (!dialogActive) { bitmap?.recycle(); return@runOnUiThread }
                             if (bitmap == null) {
                                 if (!thumbnail && currentSelection == name) {
@@ -2059,7 +2069,7 @@ class MainActivity : Activity() {
                             if (thumbnail) {
                                 val thumb = Bitmap.createScaledBitmap(bitmap, 88, 88, false)
                                 if (thumb !== bitmap) bitmap.recycle()
-                                thumbnailCache[name] = thumb
+                                thumbnailCache[cacheKey] = thumb
                                 adapter?.notifyDataSetChanged()
                             } else if (currentSelection == name) {
                                 selectedPreview.setImageBitmap(bitmap)
@@ -2101,8 +2111,10 @@ class MainActivity : Activity() {
                         val name = filteredNames[position]
                         val image = tile.getChildAt(0) as ImageView
                         val label = tile.getChildAt(1) as TextView
-                        label.text = name; image.setImageBitmap(thumbnailCache[name])
-                        if (!thumbnailCache.containsKey(name)) requestTexture(name, true)
+                        val archiveIndex = if (selectedWadIndex >= 0) selectedWadIndex else textureSources[name] ?: -1
+                        val cacheKey = "$archiveIndex:$name"
+                        label.text = name; image.setImageBitmap(thumbnailCache[cacheKey])
+                        if (!thumbnailCache.containsKey(cacheKey)) requestTexture(name, true)
                         tile.setOnClickListener {
                             currentSelection = name
                             preferences.edit().putString("selected_texture", name).apply()
@@ -2123,10 +2135,10 @@ class MainActivity : Activity() {
                     filteredNames.clear()
                     filteredNames.addAll(names.filter { name ->
                         name.contains(normalized, ignoreCase = true) &&
-                            (selectedWadIndex < 0 || textureSources[name] == selectedWadIndex)
+                            (selectedWadIndex < 0 || archiveTextureNames[selectedWadIndex]?.contains(name) == true)
                     })
                     val scope = if (selectedWadIndex < 0) "全部 WAD" else wadFileNames.getOrNull(selectedWadIndex) ?: "WAD"
-                    val total = if (selectedWadIndex < 0) names.size else textureSources.values.count { it == selectedWadIndex }
+                    val total = if (selectedWadIndex < 0) names.size else archiveTextureNames[selectedWadIndex]?.size ?: 0
                     count.text = "${filteredNames.size} / ${total} 个纹理 · ${scope}"
                     adapter?.notifyDataSetChanged()
                     grid.setSelection(0)
