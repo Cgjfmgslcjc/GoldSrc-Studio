@@ -623,6 +623,7 @@ class MainActivity : Activity() {
     external fun nativeMountWads(wadBytes: Array<ByteArray>): String?
     external fun nativeGetTextureNames(): String?
     external fun nativeGetTextureSources(): String?
+    external fun nativeGetTexturePreviewFromArchive(name: String, archiveIndex: Int): IntArray?
     external fun nativeGetTexturePreview(name: String): IntArray?
     external fun nativeApplyTextureToSelectedFace(name: String): String?
     external fun nativeSetSelectedFaceSpecial(texture: String): String?
